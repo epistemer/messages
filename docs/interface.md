@@ -785,3 +785,6 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 |---|---|
 | 2026-11-29 | Drafted from `docs/brief.md` §§4–10 and ADRs 0002–0005 for M0.5 review and lock. |
 | 2026-11-29 | **Locked by epistemer** with the defaults of the eight points in §11. Point 8 stays open on the auth side (a board item): generic notices until `auth.Message` gains `Label` and `Client`. |
+| 2026-11-29 | **A1** (built behaviour, no signature change): `Send` also refuses control bytes in the configured email domain (`ErrControlChar`). |
+| 2026-11-29 | **A2**: a push address is checked for being non-empty at `Send`; `messages/webpush` parses the subscription JSON at `Deliver` and answers a malformed one with `Undeliverable`, so the app drops it. |
+| 2026-11-29 | **A3**: `Compact`'s doc comment names `dst *bbolt.DB`, as its signature does (not `dstPath`). |
