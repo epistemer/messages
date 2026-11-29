@@ -226,6 +226,8 @@ type Option func(*options)
 // New opens or creates the outbox buckets in db, validates cfg and tr, and returns a Messages instance.
 // It fails if db is nil or cfg is nil or invalid. A nil tr is allowed: texts are then rendered
 // from their keys' English defaults (A4).
+// New upgrades an outbox that messages v0.1 or v0.2 wrote to protobuf records in place, and
+// fails, changing nothing, on one it can't read or a newer version wrote (A5, ADR 0006).
 func New(db *bbolt.DB, cfg Config, tr *i18n.Translator, opts ...Option) (*Messages, error)
 
 // WithTransport registers t as the transport for a single channel (Email, SMS, or Push).
@@ -790,3 +792,4 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 | 2026-11-29 | **A2**: a push address is checked for being non-empty at `Send`; `messages/webpush` parses the subscription JSON at `Deliver` and answers a malformed one with `Undeliverable`, so the app drops it. |
 | 2026-11-29 | **A3**: `Compact`'s doc comment names `dst *bbolt.DB`, as its signature does (not `dstPath`). |
 | 2026-11-29 | **A4** (epistemer, defaults taken, from Confab F38–F41, v0.2.0): (1) `messages.New` accepts a nil translator and renders the keys' English defaults; (2) `messages.OutboxConfig` (`MessagesOutbox() string`) and `messages.OpenOutbox(cfg) (*bbolt.DB, error)`; (3) `messagesschema` gains the `messages.outbox` path key (default `messages.db`), `messagesschema.Defaults{Transport, FromAddress, FromName, Outbox}`, `messagesschema.GroupWith(Defaults, members...)` and `messagesschema.DirAt(path)`, with `Group` unchanged; a non-zero `Transport` or `FromAddress` makes that key optional; (4) `from.name` stays `Mutable`, and the guide documents what that costs a one-shot command. Additive: no existing signature changes. |
+| 2026-11-29 | **A5** (Claude, a clarification; no exported name or signature changes; ADR 0006, v0.3.0): the outbox stores its records and bodies as protobuf (`messages.store.v1`) with a layout version in `meta/version`, as epistemer's rule for binary serialization asks; it stored JSON before. `New` upgrades an outbox that v0.1 or v0.2 wrote in place, in its one transaction, so queued messages keep their attempts, lease, backoff and schedule; it fails, changing nothing, on a value it can't read or a layout a newer version wrote. A stored value that decodes but doesn't fit its key is corrupt (`ReasonCorrupt`, §5.3), as an undecodable one was. Times read back from the outbox are in UTC. |

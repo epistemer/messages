@@ -5,6 +5,36 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [v0.3.0] - 2026-11-29
+
+The outbox stores protobuf records, as epistemer's rule for binary
+serialization asks ([ADR 0006](docs/adr/0006-protobuf-records.md), interface
+amendment A5). No exported name or signature changes. Only the root module is
+tagged; `webpush/v0.1.0`, `messagesschema/v0.2.0` and `authmessages/v0.1.0`
+work with it unchanged.
+
+### Changed
+- Records and bodies in the outbox's `bbolt` file are protobuf
+  (`messages.store.v1`, `internal/storepb/messages_records.proto`), and
+  `meta/version` holds the layout version, `1`. They were JSON.
+- `messages.New` upgrades an outbox that v0.1.x or v0.2.x wrote in place, in
+  its one write transaction. Queued messages keep their attempts, claim lease,
+  backoff, schedule and deadline. `New` fails, changing nothing, on a value
+  that isn't v0.2 JSON or a layout a newer version wrote.
+- A stored value that decodes but doesn't fit its key (another ID, no
+  envelope, no single channel, an unknown state) is corrupt and fails with
+  `ReasonCorrupt`, as an undecodable one did.
+- Times read back from the outbox (`Record.Created`, `Record.Updated`, and an
+  ordinary message's `Envelope.NotAfter`) are in UTC. They kept the clock's
+  zone offset before; the instant and its nanoseconds are unchanged.
+
+### Upgrading
+- Nothing to do: the first `New` on v0.3.0 upgrades the file.
+- You can't go back. v0.2.x can't read protobuf and fails every queued message
+  with `corrupt_record`. Copy the file before the first start if you might.
+- Changing `messages_records.proto` needs `protoc` 3.21.x and libprotobuf-dev;
+  `go generate ./...` regenerates the code, and CI checks it is current.
+
 ## [v0.2.0] - 2026-11-29
 
 Amendment A4 (docs/interface.md §12), from Confab's findings F38–F41, taken
@@ -69,4 +99,6 @@ The first release: the whole of the interface locked by epistemer on 2026-11-29
   implementation for `github.com/epistemer/auth`'s eight authentication message
   kinds with `Links`, `WithLocale`, and `WithTitle`.
 
+[v0.3.0]: https://github.com/epistemer/messages/releases/tag/v0.3.0
+[v0.2.0]: https://github.com/epistemer/messages/releases/tag/v0.2.0
 [v0.1.0]: https://github.com/epistemer/messages/releases/tag/v0.1.0

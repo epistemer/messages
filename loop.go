@@ -3,7 +3,6 @@ package messages
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"log/slog"
 	"math"
 	"math/big"
@@ -201,8 +200,8 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 
 		c := bb.Cursor()
 		for k, v := c.First(); k != nil; k, v = c.Next() {
-			var b storedBody
-			if err := json.Unmarshal(v, &b); err != nil {
+			b, err := decodeBody(k, v)
+			if err != nil {
 				corrupt = append([]byte(nil), k...)
 				break
 			}
@@ -221,8 +220,8 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				corrupt = append([]byte(nil), k...)
 				break
 			}
-			var r Record
-			if err := json.Unmarshal(rawRec, &r); err != nil {
+			r, err := decodeRecord(k, rawRec)
+			if err != nil {
 				corrupt = append([]byte(nil), k...)
 				break
 			}
@@ -237,20 +236,17 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 
 		if corrupt != nil {
 			_ = bb.Delete(corrupt)
-			rec := Record{
-				ID:      ID(corrupt),
-				State:   Failed,
-				Updated: now,
-			}
+			// Keep what the record still says; a record that can't be read
+			// either is replaced by one that names only the ID.
+			rec := Record{ID: ID(corrupt)}
 			if raw := rb.Get(corrupt); raw != nil {
-				_ = json.Unmarshal(raw, &rec)
-				rec.ID = ID(corrupt)
-				rec.State = Failed
-				rec.Updated = now
+				if r, err := decodeRecord(corrupt, raw); err == nil {
+					rec = r
+				}
 			}
-			if b, err := json.Marshal(rec); err == nil {
-				_ = rb.Put(corrupt, b)
-			}
+			rec.State = Failed
+			rec.Updated = now
+			_ = putRecord(rb, rec)
 			corruptID = ID(corrupt)
 			event = &Event{
 				At:      now,
@@ -273,11 +269,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 		if !bestBody.NotAfter.IsZero() && !bestBody.NotAfter.After(now) {
 			bestRec.State = Expired
 			bestRec.Updated = now
-			recBytes, err := json.Marshal(bestRec)
-			if err != nil {
-				return err
-			}
-			if err := rb.Put(bestID, recBytes); err != nil {
+			if err := putRecord(rb, bestRec); err != nil {
 				return err
 			}
 			if err := bb.Delete(bestID); err != nil {
@@ -297,11 +289,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 		if m.pastLimits(bestRec.Attempts, bestBody.FirstDueAt, now) {
 			bestRec.State = Failed
 			bestRec.Updated = now
-			recBytes, err := json.Marshal(bestRec)
-			if err != nil {
-				return err
-			}
-			if err := rb.Put(bestID, recBytes); err != nil {
+			if err := putRecord(rb, bestRec); err != nil {
 				return err
 			}
 			if err := bb.Delete(bestID); err != nil {
@@ -324,18 +312,10 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 		bestBody.ClaimedUntil = now.Add(attemptTimeout)
 		bestBody.Envelope.Attempt = bestRec.Attempts
 
-		recBytes, err := json.Marshal(bestRec)
-		if err != nil {
+		if err := putRecord(rb, bestRec); err != nil {
 			return err
 		}
-		bodyBytes, err := json.Marshal(bestBody)
-		if err != nil {
-			return err
-		}
-		if err := rb.Put(bestID, recBytes); err != nil {
-			return err
-		}
-		if err := bb.Put(bestID, bodyBytes); err != nil {
+		if err := putBody(bb, bestBody); err != nil {
 			return err
 		}
 
@@ -460,8 +440,7 @@ func (m *Messages) finishTask(task *claimedTask, deliverErr error) (*Event, erro
 				skipped = true
 				return nil
 			}
-			var currentRec Record
-			if err := json.Unmarshal(rawRec, &currentRec); err == nil && currentRec.State != Queued {
+			if current, err := decodeRecord(idKey, rawRec); err == nil && current.State != Queued {
 				skipped = true
 				return nil
 			}
@@ -470,11 +449,7 @@ func (m *Messages) finishTask(task *claimedTask, deliverErr error) (*Event, erro
 			rec.Updated = now
 			if terminalState != "" {
 				rec.State = terminalState
-				recBytes, err := json.Marshal(rec)
-				if err != nil {
-					return err
-				}
-				if err := rb.Put(idKey, recBytes); err != nil {
+				if err := putRecord(rb, rec); err != nil {
 					return err
 				}
 				return bb.Delete(idKey)
@@ -483,18 +458,10 @@ func (m *Messages) finishTask(task *claimedTask, deliverErr error) (*Event, erro
 			body := task.body
 			body.ClaimedUntil = time.Time{}
 			body.NextDueAt = nextDue
-			recBytes, err := json.Marshal(rec)
-			if err != nil {
+			if err := putRecord(rb, rec); err != nil {
 				return err
 			}
-			bodyBytes, err := json.Marshal(body)
-			if err != nil {
-				return err
-			}
-			if err := rb.Put(idKey, recBytes); err != nil {
-				return err
-			}
-			return bb.Put(idKey, bodyBytes)
+			return putBody(bb, body)
 		})
 		if err != nil {
 			return nil, err

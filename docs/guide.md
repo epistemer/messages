@@ -432,6 +432,21 @@ func Example_deliveryGuarantees() {
 }
 ```
 
+### Upgrading an outbox from v0.2
+
+The outbox stores protobuf records, with a layout version in the `meta`
+bucket (ADR 0006). v0.1 and v0.2 stored JSON. The first `messages.New` on
+v0.3 or later upgrades such a file in place, in one write transaction. Queued
+messages keep their attempts, claim lease, backoff, schedule and deadline, so
+at-least-once delivery holds across the upgrade. Nothing else is needed.
+
+- If a value in the file isn't one v0.2 wrote, `New` returns an error that
+  names it and changes nothing. Move the file aside to start a new outbox.
+- `New` also refuses a file that a newer version of messages wrote.
+- There is no way back: v0.2 can't read protobuf, and fails every queued
+  message with `corrupt_record`. Copy the file before the first start if you
+  might return.
+
 ---
 
 ## 6. Configuration through `messagesschema` in a `cfgx` schema

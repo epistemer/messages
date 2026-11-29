@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	stderrors "errors"
 	"log/slog"
 	"net/mail"
@@ -101,6 +100,8 @@ func WithBucket(name string) Option {
 // New opens or creates the outbox buckets in db, validates cfg, and returns a Messages instance.
 // It fails if db is nil or cfg is nil or invalid. A nil tr is allowed: texts are then rendered
 // from their keys' English defaults, in no particular locale (A4, F39).
+// New upgrades an outbox that messages v0.1 or v0.2 wrote to protobuf records in place, and
+// fails, changing nothing, on one it can't read or a newer version wrote (A5, ADR 0006).
 func New(db *bbolt.DB, cfg Config, tr *i18n.Translator, opts ...Option) (*Messages, error) {
 	if db == nil {
 		return nil, errors.New("messages: db is nil")
@@ -139,7 +140,10 @@ func New(db *bbolt.DB, cfg Config, tr *i18n.Translator, opts ...Option) (*Messag
 		if _, err := root.CreateBucketIfNotExists(bodiesBucket); err != nil {
 			return err
 		}
-		return nil
+		if _, err := root.CreateBucketIfNotExists(metaBucket); err != nil {
+			return err
+		}
+		return openLayout(root)
 	})
 	if err != nil {
 		return nil, err
@@ -380,11 +384,11 @@ func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, err
 		return id, nil
 	}
 
-	recBytes, err := json.Marshal(rec)
+	recBytes, err := encodeRecord(rec)
 	if err != nil {
 		return "", err
 	}
-	bodyBytes, err := json.Marshal(body)
+	bodyBytes, err := encodeBody(body)
 	if err != nil {
 		return "", err
 	}

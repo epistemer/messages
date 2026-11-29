@@ -2,25 +2,11 @@ package messages
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/epistemer/errors"
 	"go.etcd.io/bbolt"
 )
-
-var (
-	recordsBucket = []byte("records")
-	bodiesBucket  = []byte("bodies")
-)
-
-type storedBody struct {
-	Envelope     Envelope  `json:"envelope"`
-	FirstDueAt   time.Time `json:"first_due_at"`
-	NextDueAt    time.Time `json:"next_due_at"`
-	NotAfter     time.Time `json:"not_after"`
-	ClaimedUntil time.Time `json:"claimed_until"`
-}
 
 type memItem struct {
 	Seq          uint64
@@ -54,7 +40,12 @@ func (m *Messages) Record(ctx context.Context, id ID) (Record, error) {
 		if raw == nil {
 			return ErrNotFound
 		}
-		return json.Unmarshal(raw, &rec)
+		r, err := decodeRecord([]byte(id), raw)
+		if err != nil {
+			return err
+		}
+		rec = r
+		return nil
 	})
 	if err != nil {
 		return Record{}, err
@@ -102,27 +93,22 @@ func (m *Messages) Cancel(ctx context.Context, id ID) error {
 		if rawRec == nil {
 			return ErrNotFound
 		}
-		var rec Record
-		if err := json.Unmarshal(rawRec, &rec); err != nil {
+		rec, err := decodeRecord([]byte(id), rawRec)
+		if err != nil {
 			return err
 		}
 		if rec.State != Queued {
 			return ErrNotQueued
 		}
 		if rawBody := bb.Get([]byte(id)); rawBody != nil {
-			var b storedBody
-			if err := json.Unmarshal(rawBody, &b); err == nil && b.ClaimedUntil.After(now) {
+			if b, err := decodeBody([]byte(id), rawBody); err == nil && b.ClaimedUntil.After(now) {
 				return ErrNotQueued
 			}
 		}
 
 		rec.State = Cancelled
 		rec.Updated = now
-		updatedRec, err := json.Marshal(rec)
-		if err != nil {
-			return err
-		}
-		if err := rb.Put([]byte(id), updatedRec); err != nil {
+		if err := putRecord(rb, rec); err != nil {
 			return err
 		}
 		if err := bb.Delete([]byte(id)); err != nil {
@@ -173,8 +159,8 @@ func (m *Messages) prune() error {
 		c := rb.Cursor()
 		var toDelete [][]byte
 		for k, v := c.First(); k != nil; k, v = c.Next() {
-			var rec Record
-			if err := json.Unmarshal(v, &rec); err != nil {
+			rec, err := decodeRecord(k, v)
+			if err != nil {
 				continue
 			}
 			if rec.State != Queued && !rec.Updated.After(cutoff) {

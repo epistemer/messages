@@ -1,0 +1,82 @@
+// Records the messages outbox stores in bbolt, under its top-level bucket
+// ("messages" unless messages.WithBucket names another). See
+// docs/adr/0006-protobuf-records.md for the layout and its version.
+//
+// A Secret message never reaches these records (interface §2 item 2).
+// Times are google.protobuf.Timestamp, because an app may schedule any
+// time.Time; an unset time is Go's zero time.Time.
+
+syntax = "proto3";
+
+package messages.store.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/epistemer/messages/internal/storepb";
+
+// Channel is messages.Channel. Its numbers are that type's bits.
+enum Channel {
+  CHANNEL_UNSPECIFIED = 0;
+  CHANNEL_EMAIL = 1;
+  CHANNEL_SMS = 2;
+  CHANNEL_PUSH = 4;
+}
+
+// Record is the value of records/<id>: messages.Record, which holds
+// neither a body nor an address.
+message Record {
+  string id = 1;
+  string kind = 2;
+  Channel channel = 3;
+  // A messages.State, such as "queued". The states are permanent strings
+  // of the API, so they are stored as they are.
+  string state = 4;
+  int64 attempts = 5;
+  google.protobuf.Timestamp created = 6;
+  google.protobuf.Timestamp updated = 7;
+}
+
+// Body is the value of bodies/<id>. It exists while the message is queued.
+message Body {
+  Envelope envelope = 1;
+  google.protobuf.Timestamp first_due_at = 2;
+  google.protobuf.Timestamp next_due_at = 3;
+  google.protobuf.Timestamp not_after = 4; // unset: no deadline
+  google.protobuf.Timestamp claimed_until = 5; // unset: not claimed
+}
+
+// Envelope is messages.Envelope as Send rendered it.
+message Envelope {
+  string id = 1;
+  string message_id = 2;
+  string kind = 3;
+  Sender from = 4;
+  Recipient to = 5;
+  string subject = 6;
+  string text = 7;
+  string html = 8;
+  // Unset when Envelope.Data is nil. A map field alone can't tell a nil
+  // map from an empty one, and transports show the two differently.
+  StringMap data = 9;
+  google.protobuf.Timestamp not_after = 10;
+  int64 attempt = 11;
+}
+
+// Sender is messages.Sender.
+message Sender {
+  string address = 1;
+  string name = 2;
+}
+
+// Recipient is messages.Recipient.
+message Recipient {
+  Channel channel = 1;
+  string address = 2;
+  string name = 3;
+  string locale = 4;
+}
+
+// StringMap is a map that is either present, if empty, or absent.
+message StringMap {
+  map<string, string> entries = 1;
+}

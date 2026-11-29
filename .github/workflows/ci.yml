@@ -66,6 +66,24 @@ jobs:
           go mod tidy -diff
           for d in webpush messagesschema authmessages; do (cd $d && go mod tidy -diff) || exit 1; done
 
+      # ADR 0006: regenerate the outbox's protobuf code and compare, ignoring
+      # only protoc's version line, and fail on generated files that were
+      # never committed. libprotobuf-dev holds google/protobuf/timestamp.proto.
+      - name: Check generated code is current
+        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq protobuf-compiler libprotobuf-dev
+          protoc --version
+          go generate ./...
+          git diff --exit-code -I '^//[[:space:]]+protoc[[:space:]]'
+          untracked=$(git ls-files --others --exclude-standard)
+          if [ -n "$untracked" ]; then
+            echo "Generated but not committed:"
+            echo "$untracked"
+            exit 1
+          fi
+
       - name: Run tests with race detector
         run: |
           go test -race ./...
