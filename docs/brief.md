@@ -79,7 +79,7 @@ writing its own outbox.
 |---|---|---|---|
 | D1 | Name | `github.com/epistemer/messages`, package `messages` | epistemer |
 | D2 | Order | First of the three new packages, from Confab's outbox and auth's `Sender` | epistemer (neozp D5) |
-| D3 | Channels in v0.1 | Email and SMS. Push is out, with no promise that today's model fits it | open (§11 Q7) |
+| D3 | Channels in v0.1 | Email, SMS and push. Push needs its own part of the model (title, payload, several devices per user), designed by spike S4 before the interface is locked | epistemer (2026-11-29, Q7) |
 | D4 | Delivery | A delivery loop with retries and deadlines; ordinary messages persist in an outbox | open (§11 Q1) |
 | D5 | Secrets | A message marked secret is never written to disk: it is retried in memory until its deadline and lost on a crash | open (§11 Q3) |
 | D6 | Rendering | At `Send`, in the recipient's locale. A render error reaches the caller, and the envelope doesn't change if templates change before delivery. A missing translation falls back to the code's text, as everywhere in i18n | open (§11 Q2) |
@@ -422,8 +422,6 @@ type Locale func(ctx context.Context, u auth.UserID) (string, error)
 
 ## 10. Out of v0.1
 
-- Push notifications, which need a title, a payload and several devices
-  per user, so they get their own design.
 - Attachments.
 - Bulk and marketing email.
 - Inbound mail and bounce webhooks.
@@ -441,7 +439,7 @@ type Locale func(ctx context.Context, u auth.UserID) (string, error)
 | Q4 | The outbox in its own bbolt file, or a bucket in the app's shared file with auth? | Its own file (D10): no write contention with auth, and no deadlock if an app sends inside its own transaction |
 | Q5 | Ship `authmessages`, with default texts for auth's messages? | Yes |
 | Q6 | HTML bodies through a `Render` interface that templ satisfies, with a text body always required? | Yes |
-| Q7 | Push in v0.1? | No |
+| Q7 | Push in v0.1? | No. **Answered yes, 2026-11-29** (D3, spike S4) |
 | Q8 | The declaration shape: a `Spec[D]` struct literal, generic only at declaration | Yes |
 | Q9 | SMTP: the standard library's `net/smtp` with our own MIME, or a maintained library? | (Claude) Decided by spike S1 |
 
@@ -459,6 +457,13 @@ type Locale func(ctx context.Context, u auth.UserID) (string, error)
 - **S3. auth in Confab.** `authmessages` with the `dir` transport replaces
   Confab's outbox, and a sign-in code arrives in the reader's language,
   right to left in Arabic.
+
+- **S4. Push.** Fit title, payload and several devices per user into the
+  message model, or give push its own envelope. Decide where device tokens
+  live (the app's, or a registry in the package) and how a transport reports
+  a gone token so the app removes it (§5.3). Try it against one real
+  provider's sandbox, and record the choice as an ADR before the interface
+  is locked.
 
 ## 13. Risks to check early
 

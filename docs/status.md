@@ -13,3 +13,10 @@
   `Undeliverable` apart from `Permanent`, and `Spec[D]` with `Channels`.
 - Next: epistemer's answers to the brief's open questions (§11, M0.3), then
   spikes S1–S3.
+
+## 2026-11-29
+
+- epistemer answered §11 (M0.3): the defaults for Q1–Q6 and Q8, and **yes to
+  Q7**: push is in v0.1. D3 and §10 changed; spike S4 (push) joins S1–S3
+  and must be recorded before the interface is locked.
+- Next: spikes S1–S4.
