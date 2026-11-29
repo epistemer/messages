@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/epistemer/cfgx v0.3.1
-	github.com/epistemer/messages v0.0.0
+	github.com/epistemer/messages v0.1.0
 )
 
 require (
@@ -14,6 +14,3 @@ require (
 	golang.org/x/sys v0.49.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-// Remove this replace directive when github.com/epistemer/messages v0.1.0 is tagged.
-replace github.com/epistemer/messages => ../

@@ -21,9 +21,9 @@ start as soon as M1 has merged the shared types.
 
 | ✓ | Item | Done when |
 |---|---|---|
-| ☐ | M1 core types: `Channel`, `Recipient`, `Spec`, `Declare`, `Kind`, `Message`, `Envelope`, `Transport`, error markers, `Config`, `Record`, `State` (interface.md §4, §5.2) | compiles, with tests of `Declare` and the markers |
-| ☐ | M2 `Send`, rendering and validation (§2 item 6), the outbox and the delivery loop, from spikes S2's code: `New`, `Run`, `Flush`, `Cancel`, `Record`, `Each`, `Compact`, `EmailLayout` | tests: at-least-once, secrets off disk, backoff, expiry, test clock |
-| ☐ | M3 transports, in parallel after M1: `messages/smtp` (S1's code), `messages/dir`, `messages/webpush` (RFC 8291 test vectors), `messages/wire` | each against its tests; smtp against Mailpit in CI |
-| ☐ | M4 `messagestest` and `messagesschema` (cfgx groups, pinned with `GoName`) | the package's own tests use them |
-| ☐ | M5 `authmessages` (S3's code) | every auth kind, `en` and `ar` |
-| ☐ | M6 docs, the `messages` skill, CI, the v0.1.0 tag | Confab deletes its outbox, which closes that part of neozp roadmap I1 |
+| ☑ | M1 core types: `Channel`, `Recipient`, `Spec`, `Declare`, `Kind`, `Message`, `Envelope`, `Transport`, error markers, `Config`, `Record`, `State` (interface.md §4, §5.2) | compiles, with tests of `Declare` and the markers |
+| ☑ | M2 `Send`, rendering and validation (§2 item 6), the outbox and the delivery loop, from spikes S2's code: `New`, `Run`, `Flush`, `Cancel`, `Record`, `Each`, `Compact`, `EmailLayout` | tests: at-least-once, secrets off disk, backoff, expiry, test clock |
+| ☑ | M3 transports, in parallel after M1: `messages/smtp` (S1's code), `messages/dir`, `messages/webpush` (RFC 8291 test vectors), `messages/wire` | each against its tests; smtp against Mailpit in CI |
+| ☑ | M4 `messagestest` and `messagesschema` (cfgx groups, pinned with `GoName`) | the package's own tests use them |
+| ☑ | M5 `authmessages` (S3's code) | every auth kind, `en` and `ar` |
+| ☑ | M6 docs, the `messages` skill, CI, the v0.1.0 tag | Confab deletes its outbox, which closes that part of neozp roadmap I1 |
