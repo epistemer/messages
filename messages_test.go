@@ -11,11 +11,7 @@ import (
 	"github.com/epistemer/errors"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
-	"go.etcd.io/bbolt"
 )
-
-// Ensure go.etcd.io/bbolt stays in go.mod for M2 outbox work.
-var _ *bbolt.DB
 
 func TestChannelString(t *testing.T) {
 	tests := []struct {
