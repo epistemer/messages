@@ -39,3 +39,7 @@
   factor. Meanwhile the default notices stay generic.
 - Next: M0.5, `docs/interface.md`, with a cross-model review, for epistemer
   to lock.
+
+- M0.5: `docs/interface.md` drafted by Gemini 4 Argon (Medium) from the brief
+  and ADRs 0002–0005; Claude read it as the cross-family review. It ends with
+  eight `DECISION NEEDED` points, each with a default (§11), for epistemer.
