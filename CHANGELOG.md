@@ -13,7 +13,7 @@ on epistemer's defaults. All additions; nothing breaks.
 ### Added
 - `messages.OutboxConfig` and `messages.OpenOutbox`, and the
   `messages.outbox` setting in `messagesschema` (default `messages.db`).
-- `messagesschema.Defaults` and `messagesschema.GroupWith`, so an app gives
+- `messagesschema.Defaults`, `GroupWith` and `DirAt`, so an app gives
   the fragment its own transport, sender and outbox defaults.
 
 ### Changed

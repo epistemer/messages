@@ -21,6 +21,7 @@ var _ = engine.GeneratedV1
 // values holds every setting of the app.
 type values struct {
 	StorageBolt                    string
+	MessagesOutbox                 string
 	MessagesRetryAttempts          int
 	MessagesRetryMaxAge            time.Duration
 	MessagesAttemptTimeout         time.Duration
@@ -63,6 +64,15 @@ var keys = [...]engine.Key[values]{
 		Show:   func(v *values) any { return v.StorageBolt },
 		Kind:   "path",
 		Schema: `{"default":"app.db","description":"Settings store file","type":"string"}`,
+	},
+	{
+		Path: "messages.outbox", Env: "APP_MESSAGES_OUTBOX", Flag: "messages-outbox",
+		Type: "path", Desc: "The outbox's own bbolt file", DefaultText: "messages.db", Quote: true, Resolve: true,
+		Set:    func(v *values, raw string) error { return engine.ParsePath(raw, &v.MessagesOutbox) },
+		IsSet:  func(v *values) bool { return v.MessagesOutbox != "" },
+		Show:   func(v *values) any { return v.MessagesOutbox },
+		Kind:   "path",
+		Schema: `{"default":"messages.db","description":"The outbox's own bbolt file","type":"string"}`,
 	},
 	{
 		Path: "messages.retry.attempts", Env: "APP_MESSAGES_RETRY_ATTEMPTS", Flag: "messages-retry-attempts",
@@ -344,6 +354,7 @@ func (g *storageGroup) StorageBolt() string { return g.r.cur.Load().StorageBolt 
 
 // Messages is the messages group: Message delivery and outbox
 type Messages interface {
+	MessagesOutbox() string
 	MessagesRetryAttempts() int
 	MessagesRetryMaxAge() time.Duration
 	MessagesAttemptTimeout() time.Duration
@@ -362,6 +373,9 @@ type messagesGroup struct {
 	*messagesDirGroup
 	*messagesWebPushGroup
 }
+
+// MessagesOutbox returns messages.outbox: The outbox's own bbolt file
+func (g *messagesGroup) MessagesOutbox() string { return g.r.cur.Load().MessagesOutbox }
 
 // MessagesRetryAttempts returns messages.retry.attempts: Maximum delivery attempts per message
 func (g *messagesGroup) MessagesRetryAttempts() int { return g.r.cur.Load().MessagesRetryAttempts }
@@ -486,11 +500,11 @@ type Update struct{ e *engine.Edits[values] }
 
 // SetMessagesEmailFromName sets messages.email.from.name: Sender From display name
 func (u *Update) SetMessagesEmailFromName(v string) {
-	u.e.Set(8, func(c *values) { c.MessagesEmailFromName = v })
+	u.e.Set(9, func(c *values) { c.MessagesEmailFromName = v })
 }
 
 // ResetMessagesEmailFromName removes messages.email.from.name's stored value.
-func (u *Update) ResetMessagesEmailFromName() { u.e.Reset(8) }
+func (u *Update) ResetMessagesEmailFromName() { u.e.Reset(9) }
 
 // Key names a mutable setting, for Change.Has.
 type Key string
@@ -533,6 +547,7 @@ type StorageValues struct {
 
 // MessagesValues holds the messages settings, for Test.
 type MessagesValues struct {
+	Outbox         string
 	RetryAttempts  int
 	RetryMaxAge    time.Duration
 	AttemptTimeout time.Duration
@@ -577,6 +592,7 @@ type MessagesWebPushValues struct {
 // load copies v into tv.
 func (tv *Values) load(v *values) {
 	tv.Storage.Bolt = v.StorageBolt
+	tv.Messages.Outbox = v.MessagesOutbox
 	tv.Messages.RetryAttempts = v.MessagesRetryAttempts
 	tv.Messages.RetryMaxAge = v.MessagesRetryMaxAge
 	tv.Messages.AttemptTimeout = v.MessagesAttemptTimeout
@@ -601,6 +617,7 @@ func (tv *Values) load(v *values) {
 // store copies tv into v.
 func (tv *Values) store(v *values) {
 	v.StorageBolt = tv.Storage.Bolt
+	v.MessagesOutbox = tv.Messages.Outbox
 	v.MessagesRetryAttempts = tv.Messages.RetryAttempts
 	v.MessagesRetryMaxAge = tv.Messages.RetryMaxAge
 	v.MessagesAttemptTimeout = tv.Messages.AttemptTimeout
@@ -668,7 +685,7 @@ type Serve struct {
 // them. The slice is a copy.
 func (c *Serve) Args() []string { return slices.Clone(c.args) }
 
-var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}
+var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
 
 func newServe(s *engine.Snapshot[values], w *engine.Writer[values], args []string) *Serve {
 	r := &root{cur: s, w: w}
