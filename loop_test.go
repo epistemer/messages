@@ -3,7 +3,6 @@ package messages
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -810,22 +809,38 @@ func TestCorruptRecordAndRetentionPruning(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	// Insert a corrupt body in bbolt and verify Flush marks it Failed (ReasonCorrupt) without halting delivery of valid messages.
-	corruptID := ID("deadbeefdeadbeefdeadbeefdeadbeef")
+	// Insert corrupt bodies in bbolt and verify Flush marks each Failed (ReasonCorrupt) without halting delivery of valid messages.
+	// protobuf decodes much that no Messages wrote, so two of them decode and only fail the check that a body fits its key.
+	corruptID := ID("deadbeefdeadbeefdeadbeefdeadbeef")     // not protobuf: a truncated varint
+	noEnvelopeID := ID("deadbeefdeadbeefdeadbeefdeadbee1")  // protobuf, but no envelope
+	foreignBodyID := ID("deadbeefdeadbeefdeadbeefdeadbee2") // protobuf, but another message's envelope
+	foreignBody, err := encodeBody(storedBody{Envelope: Envelope{ID: "another", To: Recipient{Channel: SMS, Address: "+201012345678"}}, FirstDueAt: t0, NextDueAt: t0})
+	if err != nil {
+		t.Fatalf("encodeBody: %v", err)
+	}
+	corruptBodies := map[ID][]byte{
+		corruptID:     {0xff},
+		noEnvelopeID:  {0x08, 0x01},
+		foreignBodyID: foreignBody,
+	}
 	err = db.Update(func(tx *bbolt.Tx) error {
 		root := tx.Bucket([]byte(defaultBucketName))
-		rBytes, _ := json.Marshal(Record{
-			ID:      corruptID,
-			Kind:    "test.corrupt",
-			Channel: SMS,
-			State:   Queued,
-			Created: t0,
-			Updated: t0,
-		})
-		if err := root.Bucket(recordsBucket).Put([]byte(corruptID), rBytes); err != nil {
-			return err
+		for id, body := range corruptBodies {
+			if err := putRecord(root.Bucket(recordsBucket), Record{
+				ID:      id,
+				Kind:    "test.corrupt",
+				Channel: SMS,
+				State:   Queued,
+				Created: t0,
+				Updated: t0,
+			}); err != nil {
+				return err
+			}
+			if err := root.Bucket(bodiesBucket).Put([]byte(id), body); err != nil {
+				return err
+			}
 		}
-		return root.Bucket(bodiesBucket).Put([]byte(corruptID), []byte("{not-valid-json"))
+		return nil
 	})
 	if err != nil {
 		t.Fatalf("seed corrupt record: %v", err)
@@ -845,9 +860,26 @@ func TestCorruptRecordAndRetentionPruning(t *testing.T) {
 		t.Fatalf("Flush: %v", err)
 	}
 
-	rCorrupt, err := m.Record(context.Background(), corruptID)
-	if err != nil || rCorrupt.State != Failed {
-		t.Fatalf("corrupt Record = %+v, err=%v, want State=Failed", rCorrupt, err)
+	for id := range corruptBodies {
+		rCorrupt, err := m.Record(context.Background(), id)
+		if err != nil || rCorrupt.State != Failed || rCorrupt.Kind != "test.corrupt" || rCorrupt.Channel != SMS {
+			t.Fatalf("corrupt Record %s = %+v, err=%v, want State=Failed with its kind and channel kept", id, rCorrupt, err)
+		}
+		if hasStoredBody(t, db, defaultBucketName, id) {
+			t.Fatalf("corrupt body %s was not deleted", id)
+		}
+	}
+	corruptEvents := 0
+	for _, ev := range rec.Events() {
+		if _, ok := corruptBodies[ev.ID]; ok {
+			if ev.State != Failed || ev.Reason != ReasonCorrupt || ev.Kind != "test.corrupt" || ev.Channel != SMS {
+				t.Fatalf("corrupt event = %+v, want Failed with ReasonCorrupt", ev)
+			}
+			corruptEvents++
+		}
+	}
+	if corruptEvents != len(corruptBodies) {
+		t.Fatalf("got %d corrupt events, want %d", corruptEvents, len(corruptBodies))
 	}
 	rValid, err := m.Record(context.Background(), validID)
 	if err != nil || rValid.State != Sent {
@@ -862,8 +894,10 @@ func TestCorruptRecordAndRetentionPruning(t *testing.T) {
 	if _, err := m.Record(context.Background(), validID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Record after retention = %v, want ErrNotFound", err)
 	}
-	if _, err := m.Record(context.Background(), corruptID); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("corrupt Record after retention = %v, want ErrNotFound", err)
+	for id := range corruptBodies {
+		if _, err := m.Record(context.Background(), id); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("corrupt Record %s after retention = %v, want ErrNotFound", id, err)
+		}
 	}
 
 	// Verify RecorderFunc panic recovery does not crash Flush.
