@@ -26,6 +26,7 @@ func TestDefaultsFromTheApp(t *testing.T) {
 		"email.from.address": {s.MessagesEmailFromAddress(), "app@app.example"},
 		"email.from.name":    {s.MessagesEmailFromName(), "The App"},
 		"outbox":             {s.MessagesOutbox(), "outbox.db"},
+		"dir.path":           {s.MessagesDirPath(), "mail"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %v; want %v", name, c.got, c.want)

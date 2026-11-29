@@ -83,9 +83,12 @@ func SMTP() *dsl.GroupDef {
 }
 
 // Dir returns the "dir" subgroup (GoName "Dir", nested under "messages") for messages/dir.Config.
-func Dir() *dsl.GroupDef {
+func Dir() *dsl.GroupDef { return DirAt("") }
+
+// DirAt is Dir with the app's own default directory (A4, F38).
+func DirAt(path string) *dsl.GroupDef {
 	return dsl.Group("dir", "Development file transport directory",
-		dsl.Path("path", "Directory where delivered messages are written").Default(""),
+		dsl.Path("path", "Directory where delivered messages are written").Default(path),
 	).GoName("Dir")
 }
 

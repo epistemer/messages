@@ -191,12 +191,12 @@ var keys = [...]engine.Key[values]{
 	},
 	{
 		Path: "messages.dir.path", Env: "APP_MESSAGES_DIR_PATH", Flag: "messages-dir-path",
-		Type: "path", Desc: "Directory where delivered messages are written", DefaultText: "", Quote: true, Resolve: true,
+		Type: "path", Desc: "Directory where delivered messages are written", DefaultText: "mail", Quote: true, Resolve: true,
 		Set:    func(v *values, raw string) error { return engine.ParsePath(raw, &v.MessagesDirPath) },
 		IsSet:  func(v *values) bool { return v.MessagesDirPath != "" },
 		Show:   func(v *values) any { return v.MessagesDirPath },
 		Kind:   "path",
-		Schema: `{"description":"Directory where delivered messages are written","type":"string"}`,
+		Schema: `{"default":"mail","description":"Directory where delivered messages are written","type":"string"}`,
 	},
 }
 

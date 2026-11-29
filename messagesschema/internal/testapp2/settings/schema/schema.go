@@ -19,7 +19,7 @@ var Messages = messagesschema.GroupWith(messagesschema.Defaults{
 	FromAddress: "app@app.example",
 	FromName:    "The App",
 	Outbox:      "outbox.db",
-}, messagesschema.Dir())
+}, messagesschema.DirAt("mail"))
 
 // App is the test application.
 var App = dsl.App("app", "A test application with defaults", Storage, Messages).Store(storePath)
