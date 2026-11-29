@@ -47,26 +47,26 @@ jobs:
       - name: Build
         run: |
           go build ./...
-          (cd webpush && go build ./...)
+          for d in webpush messagesschema authmessages; do (cd $d && go build ./...) || exit 1; done
 
       - name: Run go vet
         run: |
           go vet ./...
-          (cd webpush && go vet ./...)
+          for d in webpush messagesschema authmessages; do (cd $d && go vet ./...) || exit 1; done
 
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-          (cd webpush && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
+          for d in webpush messagesschema authmessages; do (cd $d && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...) || exit 1; done
 
       - name: Check go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
           go mod tidy -diff
-          (cd webpush && go mod tidy -diff)
+          for d in webpush messagesschema authmessages; do (cd $d && go mod tidy -diff) || exit 1; done
 
       - name: Run tests with race detector
         run: |
           go test -race ./...
-          (cd webpush && go test -race ./...)
+          for d in webpush messagesschema authmessages; do (cd $d && go test -race ./...) || exit 1; done
