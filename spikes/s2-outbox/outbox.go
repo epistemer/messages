@@ -627,9 +627,9 @@ func (o *Outbox) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				_ = rb.Put(corrupt, b)
 			}
 			event = &Event{
-				At:    now,
-				ID:    ID(corrupt),
-				State: Failed,
+				At:     now,
+				ID:     ID(corrupt),
+				State:  Failed,
 				Reason: "corrupt_record",
 			}
 			return nil
