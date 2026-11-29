@@ -45,18 +45,28 @@ jobs:
           fi
 
       - name: Build
-        run: go build ./...
+        run: |
+          go build ./...
+          (cd webpush && go build ./...)
 
       - name: Run go vet
-        run: go vet ./...
+        run: |
+          go vet ./...
+          (cd webpush && go vet ./...)
 
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+        run: |
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          (cd webpush && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...)
 
       - name: Check go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
-        run: go mod tidy -diff
+        run: |
+          go mod tidy -diff
+          (cd webpush && go mod tidy -diff)
 
       - name: Run tests with race detector
-        run: go test -race ./...
+        run: |
+          go test -race ./...
+          (cd webpush && go test -race ./...)
