@@ -5,8 +5,8 @@ description: How to use messages (github.com/epistemer/messages), neozp's outgoi
 
 # Using messages
 
-Written for **messages v0.2.0** (2026-11-29; A4: `New` takes a nil translator, `OpenOutbox` and the `messages.outbox` key, `messagesschema.GroupWith(Defaults{…})`), with `webpush/v0.1.0`,
-`messagesschema/v0.1.0`, and `authmessages/v0.1.0`, alongside `cfgx`, `i18n`,
+Written for **messages v0.3.0** (2026-11-29; A5, ADR 0006: the outbox stores protobuf records and `New` upgrades a v0.2 JSON outbox in place; A4 in v0.2.0: `New` takes a nil translator, `OpenOutbox` and the `messages.outbox` key, `messagesschema.GroupWith(Defaults{…})`), with `webpush/v0.1.0`,
+`messagesschema/v0.2.0`, and `authmessages/v0.1.0`, alongside `cfgx`, `i18n`,
 `errors`, and `auth`. Look at the version in the app's `go.mod`; if it's newer,
 read the repo's `CHANGELOG.md`. The source is `/home/epistemer/messages`;
 `docs/interface.md` is the full contract (locked) and `docs/guide.md` has
@@ -24,7 +24,8 @@ task-oriented examples. Load the `i18n`, `cfgx`, and `errors` skills too.
   and control bytes, and returns any error before queuing.
 - **Durable at-least-once outbox for ordinary messages.** Ordinary messages
   (`Secret: false`) live in a dedicated `*bbolt.DB` opened by the app (top
-  bucket `"messages"`, sub-buckets `"records"` and `"bodies"`). Per-channel
+  bucket `"messages"`, sub-buckets `"records"` and `"bodies"` holding protobuf
+  records, and `"meta"` holding the layout version; ADR 0006). Per-channel
   workers claim due items with a lease (`AttemptTimeout`), increment `Attempts`
   before calling `Transport.Deliver`, retry temporary errors with exponential
   backoff, and delete the `"bodies"` entry in the same write transaction when a
@@ -226,6 +227,16 @@ sender, err := authmessages.New(m, authmessages.Links{
   outbox its own `*bbolt.DB` file (D10).
 - **Never open the outbox `bbolt` file from two processes at once.** `bbolt`
   takes an exclusive file lock.
+- **Upgrading from v0.1 or v0.2 is one-way.** The first `messages.New` on
+  v0.3+ rewrites the JSON outbox as protobuf in one transaction, keeping
+  queued messages; nothing else is needed. If a value isn't one v0.2 wrote,
+  or a newer version wrote the file, `New` fails and changes nothing: move
+  the file aside. v0.2 can't read the upgraded file (it fails every queued
+  message with `corrupt_record`), so copy the file first if you might go
+  back.
+- **Never write the outbox's buckets yourself.** Its layout is private and
+  versioned (`internal/storepb`); read it through `Record`. A value that
+  doesn't decode, or doesn't fit its key, fails with `ReasonCorrupt`.
 - **Always call `m.Flush(ctx)` in one-shot CLI commands.** `Send` only queues;
   without `Run` or `Flush`, queued messages wait in `bbolt` and in-memory
   `Secret` messages are lost when the process exits.

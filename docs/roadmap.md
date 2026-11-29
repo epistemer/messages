@@ -27,3 +27,9 @@ start as soon as M1 has merged the shared types.
 | ☑ | M4 `messagestest` and `messagesschema` (cfgx groups, pinned with `GoName`) | the package's own tests use them |
 | ☑ | M5 `authmessages` (S3's code) | every auth kind, `en` and `ar` |
 | ☑ | M6 docs, the `messages` skill, CI, the v0.1.0 tag | Confab deletes its outbox, which closes that part of neozp roadmap I1 |
+
+## After v0.2.0
+
+| ✓ | Item | Done when |
+|---|---|---|
+| ☐ | P1 the outbox stores protobuf records, as epistemer's rule for binary serialization asks (ADR 0006, amendment A5): `messages_records.proto`, `protoc` with a pinned `protoc-gen-go`, the generated code committed and checked in CI, a layout version, and a v0.2 JSON outbox upgraded in place | CI green; v0.3.0 tagged; Confab on it |
