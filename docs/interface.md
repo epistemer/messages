@@ -224,7 +224,8 @@ type Messages struct{ /* unexported */ }
 type Option func(*options)
 
 // New opens or creates the outbox buckets in db, validates cfg and tr, and returns a Messages instance.
-// It fails if db is nil, cfg is nil or invalid, or tr is nil.
+// It fails if db is nil or cfg is nil or invalid. A nil tr is allowed: texts are then rendered
+// from their keys' English defaults (A4).
 func New(db *bbolt.DB, cfg Config, tr *i18n.Translator, opts ...Option) (*Messages, error)
 
 // WithTransport registers t as the transport for a single channel (Email, SMS, or Push).
@@ -788,3 +789,4 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 | 2026-11-29 | **A1** (built behaviour, no signature change): `Send` also refuses control bytes in the configured email domain (`ErrControlChar`). |
 | 2026-11-29 | **A2**: a push address is checked for being non-empty at `Send`; `messages/webpush` parses the subscription JSON at `Deliver` and answers a malformed one with `Undeliverable`, so the app drops it. |
 | 2026-11-29 | **A3**: `Compact`'s doc comment names `dst *bbolt.DB`, as its signature does (not `dstPath`). |
+| 2026-11-29 | **A4** (epistemer, defaults taken, from Confab F38–F41, v0.2.0): (1) `messages.New` accepts a nil translator and renders the keys' English defaults; (2) `messages.OutboxConfig` (`MessagesOutbox() string`) and `messages.OpenOutbox(cfg) (*bbolt.DB, error)`; (3) `messagesschema` gains the `messages.outbox` path key (default `messages.db`), `messagesschema.Defaults{Transport, FromAddress, FromName, Outbox}` and `messagesschema.GroupWith(Defaults, members...)`, with `Group` unchanged; a non-zero `Transport` or `FromAddress` makes that key optional; (4) `from.name` stays `Mutable`, and the guide documents what that costs a one-shot command. Additive: no existing signature changes. |

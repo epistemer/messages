@@ -191,13 +191,6 @@ func TestNewValidation(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "nil translator",
-			db:      db,
-			cfg:     defaultTestConfig(),
-			tr:      nil,
-			wantErr: true,
-		},
-		{
 			name: "zero retry attempts",
 			db:   db,
 			cfg: func() Config {
