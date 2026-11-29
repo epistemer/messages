@@ -1,0 +1,786 @@
+# messages — Developer Interface (v0.1, draft)
+
+> Status: **drafted on 2026-11-29** for epistemer to lock (roadmap M0.5), from
+> the design brief ([brief.md](brief.md) §§4–10) and spikes S1–S4
+> ([ADR 0002](adr/0002-smtp.md), [ADR 0003](adr/0003-outbox.md),
+> [ADR 0004](adr/0004-auth-in-confab.md), [ADR 0005](adr/0005-push.md)).
+> Any change after the lock needs an explicit amendment, recorded in §12.
+>
+> Section numbers §§4–10 follow the brief's so cross-references hold. Open
+> points where the brief and ADRs are silent or need confirmation before the
+> lock are listed in §11, each marked `DECISION NEEDED` with a proposed
+> default.
+
+## 1. Modules and packages
+
+| Module | Package | What | Depends on |
+|---|---|---|---|
+| `github.com/epistemer/messages` | `messages` | Message model, rendering, `bbolt` outbox, delivery loop, `Compact`, and minimal HTML email layout (§4, §5, §6, §8) | `bbolt`, `i18n`, `errors` |
+| | `messages/smtp` | Email transport over stdlib `net/smtp` and `mime/multipart` (§5.2, §8, ADR 0002) | `cfgx` (for `cfgx.Secret`) |
+| | `messages/dir` | Development file transport writing `.eml`, `.txt`, and `.json` files atomically with mode `0600` (§5.2, §8) | |
+| | `messages/wire` | Configuration helper that builds the email `Transport` from `messages.email.transport` (§8) | `messages/smtp`, `messages/dir` |
+| | `messages/messagestest` | Recording test `Outbox`, `Flush`, `AssertSent`, and deterministic `Clock` (§7) | |
+| `github.com/epistemer/messages/messagesschema` | `messagesschema` | `cfgx/dsl` schema fragments for `messages`, `messages.email`, `messages.smtp`, `messages.dir`, and `messages.webpush` (§8) | `cfgx/dsl` |
+| `github.com/epistemer/messages/webpush` | `webpush` | Web Push transport over RFC 8030, RFC 8291 (payload encryption), and RFC 8292 (VAPID) (§5.2, §8, ADR 0005) | `cfgx` (for `cfgx.Secret`) |
+| `github.com/epistemer/messages/authmessages` | `authmessages` | `auth.Sender` implementation with default i18n texts and HTML layout for `auth`'s eight message kinds (§9, ADR 0004) | `auth`, `i18n`, `errors` |
+
+## 2. Guarantees
+
+1. **At-least-once delivery for ordinary messages (D15, §5.3, ADR 0003).** An
+   ordinary message (`Secret: false`) is committed to the `bbolt` outbox before
+   `Send` returns. A worker claims it and persists the incremented `Attempts`
+   count and a claim lease (`now + AttemptTimeout`) before calling
+   `Transport.Deliver`. A process crash between `Deliver` and the outbox update
+   can deliver the message twice after the lease expires; `Envelope.ID` (for
+   SMS provider idempotency keys) and `Envelope.MessageID` (`<id@domain>`, for
+   email deduplication) remain identical across attempts. Push providers accept
+   no idempotency key, so a duplicate push notification may be displayed twice
+   (ADR 0005).
+2. **Secrets never touch disk (D5, §5.4, ADR 0003).** A kind declared with
+   `Spec.Secret: true` (such as a sign-in code, recovery code, recovery link,
+   or invitation) is never written to `bbolt` — neither its envelope nor its
+   recipient address — because `bbolt` retains deleted values in freed
+   copy-on-write pages until later transactions reuse them or the file is
+   compacted. A secret message lives strictly in memory, requires a non-zero
+   `NotAfter`, is retried in memory until `NotAfter`, becomes `Lost` if the
+   delivery loop stops before it is sent, and disappears on a crash.
+3. **Logical body deletion for ordinary messages (§5.3, ADR 0003).** Once an
+   ordinary message reaches a terminal state (`Sent`, `Failed`, `Expired`, or
+   `Cancelled`), its entry is deleted from the `bodies` bucket in the same
+   write transaction, leaving only a bodyless and addressless `Record` in
+   `records` until `retention` pruning. Because `bbolt` is copy-on-write, freed
+   leaf pages remain in the file until overwritten by subsequent writes or
+   compacted with `Messages.Compact`. Therefore, ordinary kinds must never
+   carry secrets.
+4. **No message body or raw transport error in logs or events (D13, D16,
+   §5.5).** No transport writes messages to the log. Operational logs (`slog`)
+   name only `id`, `kind`, `channel`, and a masked recipient address
+   (`a***@example.com`, `+20***4567`), never a subject, body, token, or raw
+   transport error string. `Recorder` events carry only an error kind in
+   `Event.Reason`, and include `Event.Address` solely on `Undeliverable`
+   events so the app can remove a dead email address or push token (§5.3,
+   §5.5).
+5. **Render and validate synchronously at `Send` (D6, D12, §4, §6, ADR 0002,
+   ADR 0004).** `Send` validates the recipient and schedule, attaches the
+   recipient's locale (`i18n.WithContext(ctx, tr, tr.Match(to.Locale))`),
+   renders only the parts for `to.Channel`, checks the rendered envelope size
+   and header safety, and returns any error directly to the caller before
+   queuing.
+6. **Every `Send` validation check (§4, §5.1, §8, ADR 0002, ADR 0004).** `Send`
+   refuses:
+   - a zero or multi-bit `to.Channel`, or a channel outside the kind's
+     `Spec.Channels` (`ErrChannelNotAllowed`);
+   - a channel for which no `Transport` was registered with `WithTransport`
+     (`ErrNoTransport`);
+   - a kind key already sent through this `Messages` instance by a different
+     `*Kind` pointer (`ErrDuplicateKind`);
+   - an address that does not fit `to.Channel` (`ErrInvalidAddress`):
+     - `Email`: must parse with `net/mail.ParseAddress` as a bare address
+       (`parsed.Name == ""` and `parsed.Address == to.Address`);
+     - `SMS`: must match E.164 (`^\+[1-9][0-9]{6,14}$`);
+     - `Push`: must be non-empty (and for `messages/webpush`, a valid Web Push
+       subscription JSON or endpoint as specified in §5.2.3);
+   - `\r`, `\n`, or any ASCII control byte (`< 0x20` or `== 0x7f`) in
+     `to.Address`, `to.Name`, configured `From.Address` or `From.Name`, or the
+     rendered `Subject` (`ErrControlChar`);
+   - a `Secret` kind without a `NotAfter` deadline (`ErrMissingDeadline`);
+   - a non-zero `NotAfter` that is not after the current clock time (`now`), or
+     not after a non-zero `NotBefore` (`ErrInvalidWindow`);
+   - an `HTML` renderer that returns an error or writes zero bytes
+     (`ErrRender`);
+   - a rendered envelope whose total byte size (`len(Subject) + len(Text) +
+     len(HTML)` plus `Data` key/value bytes) exceeds `MessagesMaxSize()`
+     (`ErrTooLarge`).
+
+## 3. Decisions
+
+| # | Topic | Decision | Who |
+|---|---|---|---|
+| D1 | Name | `github.com/epistemer/messages`, package `messages` | epistemer |
+| D2 | Order | First of the three new packages, from Confab's outbox and `auth`'s `Sender` | epistemer (neozp D5) |
+| D3 | Channels in v0.1 | `Email`, `SMS`, and `Push`. Push shares the same model and envelope (one device per `Send`, `Subject` as title, `Text` as body, `Data` as payload map, `NotAfter` as TTL) and ships `messages/webpush` | epistemer (Q7, 2026-11-29); ADR 0005 |
+| D4 | Delivery | Asynchronous delivery loop with per-channel workers, exponential backoff, and deadlines; ordinary messages persist in a `bbolt` outbox | epistemer (Q1, 2026-11-29); ADR 0003 |
+| D5 | Secrets | A message marked `Secret` is never written to disk; it is retried in memory until `NotAfter` and lost on a crash | epistemer (Q3, 2026-11-29); ADR 0003 |
+| D6 | Rendering | At `Send`, in the recipient's locale (`tr.Match(to.Locale)`). `Subject` and `HTML` run only for `Email`, `Subject` and `Data` for `Push`, and `Text` for all channels | epistemer (Q2, 2026-11-29); ADR 0004 (F5) |
+| D7 | Texts | Every text a recipient reads is an `i18n.Key` declared in Go; no generator | Claude |
+| D8 | Bodies | A text body always; HTML optional for `Email` through `Renderer` (`Render(ctx, io.Writer) error`), satisfied by `templ.Component` without importing `templ` | epistemer (Q6, 2026-11-29) |
+| D9 | `auth` | Nested module `messages/authmessages` implements `auth.Sender` for `auth`'s eight message kinds, with optional `Links`, `WithLocale`, and `WithTitle` | epistemer (Q5, 2026-11-29); ADR 0004 (F1, F2, F4) |
+| D10 | Storage | The outbox lives in its own `*bbolt.DB` opened by the app, under top-level bucket `"messages"` (configurable via `WithBucket`) with sub-buckets `"records"` and `"bodies"` | epistemer (Q4, 2026-11-29); ADR 0003 |
+| D11 | Configuration | Small getter interfaces per part (`messages.Config`, `smtp.Config`, `dir.Config`, `webpush.Config`, `wire.Config`), `messagesschema` cfgx groups pinned with `GoName`, and `messages/wire` for email transport selection | Claude (review 0001 F3) |
+| D12 | Addresses | `Email`: bare RFC 5322 address; `SMS`: E.164; `Push`: device token or subscription. Control bytes (`< 0x20` or `0x7f`) refused in addresses, names, and subjects at `Send` and in `messages/smtp` | Claude; ADR 0002 |
+| D13 | Logging | `log/slog` (`slog.Default()` unless `WithLogger`), logging `id`, `kind`, `channel`, and masked address (`a***@example.com`, `+20***4567`), never a body or transport error text | Claude |
+| D14 | Errors | Public errors declared with `errors.Key` under `errors.messages.<name>`, with `errors.Kind` | Claude |
+| D15 | Guarantee | At-least-once for ordinary messages, with stable `Envelope.ID` and `Envelope.MessageID` across attempts | Claude; ADR 0003 |
+| D16 | No log transport | No transport writes messages to the log, ever | Claude |
+| D17 | Jobs | The delivery loop is this package's own; it does not wait for `jobs` | Claude |
+| D18 | Declaration shape | `Spec[D]` struct literal passed to `Declare[D]`, generic only at declaration | epistemer (Q8, 2026-11-29) |
+| D19 | SMTP implementation | Standard library `net/smtp` + `mime/multipart` + `mime/quotedprintable` + `mime.QEncoding`, sharing the RFC 5322 serializer with `messages/dir` | Claude; ADR 0002 |
+
+## 4. `messages` — Model and declarations
+
+```go
+package messages // import "github.com/epistemer/messages"
+
+// ID uniquely identifies a queued or delivered message (128 random bits, 32 lowercase hex characters).
+type ID string
+
+// Channel is a bitmask of delivery channels a kind supports, or the single channel of a Recipient.
+type Channel int
+
+const (
+	Email Channel = 1 << iota // Email delivery (SMTP or development .eml file).
+	SMS                       // SMS delivery to an E.164 phone number.
+	Push                      // Push notification to a single device token or subscription (ADR 0005).
+)
+
+// String returns "email", "sms", "push", a "|" combination for bitmasks, or "channel(N)".
+func (c Channel) String() string
+
+// Sender is the fixed From address and optional display name stamped on an Email envelope at Send.
+type Sender struct {
+	Address string // Bare RFC 5322 email address.
+	Name    string // Optional display name; RFC 2047-encoded by email transports.
+}
+
+// Recipient identifies who receives a message, on which single channel, and in which locale.
+type Recipient struct {
+	Channel Channel // Single channel: Email, SMS, or Push.
+	Address string  // Bare email address (Email), E.164 number (SMS), or device token / subscription (Push).
+	Name    string  // Optional display name for Email To header.
+	Locale  string  // BCP 47 locale tag; empty uses the translator's default locale.
+}
+
+// Renderer renders an HTML email body into w; a templ.Component satisfies it without importing templ.
+type Renderer interface {
+	Render(ctx context.Context, w io.Writer) error
+}
+
+// RendererFunc adapts a function to the Renderer interface.
+type RendererFunc func(ctx context.Context, w io.Writer) error
+
+// Render calls f(ctx, w).
+func (f RendererFunc) Render(ctx context.Context, w io.Writer) error
+
+// Spec declares a kind of message and the functions that render its parts from data of type D.
+type Spec[D any] struct {
+	Key      string                                           // Permanent identifier, unique across the app.
+	Channels Channel                                          // Bitmask of allowed channels: Email, SMS, Push.
+	Secret   bool                                             // When true, never touches disk and requires NotAfter.
+	Subject  func(ctx context.Context, d D) string            // Required when Channels includes Email or Push (title).
+	Text     func(ctx context.Context, d D) string            // Required for all kinds (SMS text, email plain part, push body).
+	HTML     func(ctx context.Context, d D) Renderer          // Optional; allowed only when Channels includes Email.
+	Data     func(ctx context.Context, d D) map[string]string // Optional; allowed only when Channels includes Push (ADR 0005).
+}
+
+// Kind is a validated, reusable message declaration for payload type D.
+type Kind[D any] struct{ /* unexported */ }
+
+// Declare validates spec and returns a new Kind; it panics if Key is empty, Channels has no valid bits,
+// Text is nil, Email or Push is enabled without Subject, HTML is set without Email, or Data is set without Push.
+func Declare[D any](spec Spec[D]) *Kind[D]
+
+// Key returns the permanent key declared in Spec.Key.
+func (k *Kind[D]) Key() string
+
+// With binds payload d to k and returns a Message ready for Send.
+func (k *Kind[D]) With(d D) Message
+
+// Message is a bound message value with optional scheduling window before Send.
+type Message struct{ /* unexported */ }
+
+// NotBefore returns a copy of m scheduled for delivery no earlier than t.
+func (m Message) NotBefore(t time.Time) Message
+
+// NotAfter returns a copy of m that expires and will not be delivered at or after t.
+func (m Message) NotAfter(t time.Time) Message
+```
+
+### Channel rendering rules at `Send` (§4, ADR 0004 F5, ADR 0005)
+
+- `Send` attaches `i18n.WithContext(ctx, tr, tr.Match(to.Locale))` before
+  calling any `Spec` function.
+- `Spec.Text` is always called.
+- When `to.Channel == Email`: `Spec.Subject` is called; `Spec.HTML` is called
+  if non-nil (and if the returned `Renderer` is non-nil, its `Render` output
+  becomes `Envelope.HTML`); `Spec.Data` is not called (`Envelope.Data` is nil).
+- When `to.Channel == SMS`: neither `Spec.Subject`, `Spec.HTML`, nor
+  `Spec.Data` is called (`Envelope.Subject` and `Envelope.HTML` are `""`,
+  `Envelope.Data` is nil).
+- When `to.Channel == Push`: `Spec.Subject` is called (as the push notification
+  title); `Spec.Data` is called if non-nil (copied into `Envelope.Data`);
+  `Spec.HTML` is not called (`Envelope.HTML` is `""`).
+
+## 5. `messages` — Sending, delivery loop, transports, and recorder
+
+### 5.1 Sending, loop lifecycle, and records
+
+```go
+package messages
+
+// Messages renders messages, manages the bbolt outbox and in-memory secret queue, and runs the delivery loop.
+type Messages struct{ /* unexported */ }
+
+// Option configures a Messages instance at New.
+type Option func(*options)
+
+// New opens or creates the outbox buckets in db, validates cfg and tr, and returns a Messages instance.
+// It fails if db is nil, cfg is nil or invalid, or tr is nil.
+func New(db *bbolt.DB, cfg Config, tr *i18n.Translator, opts ...Option) (*Messages, error)
+
+// WithTransport registers t as the transport for a single channel (Email, SMS, or Push).
+func WithTransport(ch Channel, t Transport) Option
+
+// WithRecorder registers r to receive terminal delivery events and Undeliverable address notifications.
+func WithRecorder(r Recorder) Option
+
+// WithLogger sets the slog.Logger used for operational logs (default slog.Default()).
+func WithLogger(l *slog.Logger) Option
+
+// WithClock overrides time.Now for NotBefore, NotAfter, claim leases, backoff, and retention pruning.
+func WithClock(now func() time.Time) Option
+
+// WithBucket overrides the top-level bbolt bucket name (default "messages").
+func WithBucket(name string) Option
+
+// Send validates to and msg, renders msg in to.Locale, stores an ordinary message in bbolt (or queues
+// a Secret message in memory), wakes the channel worker, and returns the assigned ID without waiting for delivery.
+// It must not be called inside an open write transaction on the outbox's bbolt.DB.
+func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, error)
+
+// Each calls Send for each recipient in recipients in order, returning all assigned IDs and errors.Join of any failures (ADR 0005).
+func (m *Messages) Each(ctx context.Context, recipients []Recipient, msg Message) ([]ID, error)
+
+// Cancel withdraws a Queued message that is not currently claimed in flight, deleting its stored body;
+// it returns ErrNotFound if id is unknown or ErrNotQueued if the message is in flight or past Queued.
+func (m *Messages) Cancel(ctx context.Context, id ID) error
+
+// Run runs per-channel worker loops until ctx is cancelled, waits up to the attempt timeout for in-flight
+// deliveries to finish, marks remaining queued Secret messages as Lost, and returns nil (or ErrAlreadyRunning on a second call).
+func (m *Messages) Run(ctx context.Context) error
+
+// Flush synchronously claims and delivers every currently due message across all channels and prunes expired records.
+func (m *Messages) Flush(ctx context.Context) error
+
+// Record returns the current delivery metadata for id without its body or recipient address, or ErrNotFound.
+func (m *Messages) Record(ctx context.Context, id ID) (Record, error)
+
+// Compact compacts the outbox bbolt file into dstPath using bbolt.Compact to reclaim freed pages containing deleted ordinary message bodies (ADR 0003).
+func (m *Messages) Compact(dst *bbolt.DB) error
+
+// State is the lifecycle status of a message in the outbox or in-memory secret queue.
+type State string
+
+const (
+	Queued    State = "queued"    // Waiting for its first attempt or next retry backoff.
+	Sent      State = "sent"      // Delivered to the transport without error.
+	Failed    State = "failed"    // Stopped by a Permanent/Undeliverable error, retry limits, or unreadable record.
+	Expired   State = "expired"   // Reached NotAfter before delivery could succeed.
+	Cancelled State = "cancelled" // Withdrawn by Cancel before delivery.
+	Lost      State = "lost"      // A Secret message still queued in memory when Run stopped.
+)
+
+// Record reports what became of a message without exposing its body or recipient address.
+type Record struct {
+	ID       ID        // Message identifier returned by Send.
+	Kind     string    // Spec.Key of the message kind.
+	Channel  Channel   // Single channel (Email, SMS, or Push).
+	State    State     // Current lifecycle state.
+	Attempts int       // Number of delivery attempts started so far.
+	Created  time.Time // Clock time when Send accepted the message.
+	Updated  time.Time // Clock time of the most recent claim or state transition.
+}
+```
+
+### 5.2 Transports and error classification
+
+```go
+package messages
+
+// Transport delivers a single rendered Envelope on its channel.
+type Transport interface {
+	Deliver(ctx context.Context, e Envelope) error
+}
+
+// TransportFunc adapts a function to the Transport interface.
+type TransportFunc func(ctx context.Context, e Envelope) error
+
+// Deliver calls f(ctx, e).
+func (f TransportFunc) Deliver(ctx context.Context, e Envelope) error
+
+// Envelope is a rendered message handed to Transport.Deliver.
+type Envelope struct {
+	ID        ID                // Stable across attempts; idempotency key for SMS providers.
+	MessageID string            // For Email: "<id@domain>", fixed at Send; "" for SMS and Push.
+	Kind      string            // Spec.Key.
+	From      Sender            // Fixed at Send for Email; zero value for SMS and Push.
+	To        Recipient         // Recipient channel, address, display name, and locale.
+	Subject   string            // Email subject or Push notification title; "" for SMS.
+	Text      string            // Plain text body (SMS content, Email text/plain part, Push body).
+	HTML      string            // Email text/html part; "" when the kind has none or channel is not Email.
+	Data      map[string]string // Push key-value payload; nil when the kind has none or channel is not Push (ADR 0005).
+	NotAfter  time.Time         // Delivery deadline (used by Push transports to compute TTL; zero when unset).
+	Attempt   int               // 1-based attempt counter (1 on the first try).
+}
+
+// Permanent wraps err to mark a failure that retrying cannot fix (e.g. bad credentials or payload over provider limit); returns nil if err is nil.
+func Permanent(err error) error
+
+// Undeliverable wraps err to mark a recipient address or token that is permanently gone or invalid; it is also permanent, and returns nil if err is nil.
+func Undeliverable(err error) error
+
+// RetryAfter wraps err to request that the next retry wait at least d (e.g. HTTP 429 or 503 Retry-After); returns nil if err is nil.
+func RetryAfter(d time.Duration, err error) error
+
+// IsPermanent reports whether err's tree contains a Permanent or Undeliverable marker.
+func IsPermanent(err error) bool
+
+// IsUndeliverable reports whether err's tree contains an Undeliverable marker.
+func IsUndeliverable(err error) bool
+
+// RetryDelay returns the duration from a RetryAfter marker in err's tree and true, or (0, false) if none is present.
+func RetryDelay(err error) (time.Duration, bool)
+```
+
+#### 5.2.1 `messages/smtp`
+
+```go
+package smtp // import "github.com/epistemer/messages/smtp"
+
+// TLSMode selects the transport encryption mode for SMTP connections.
+type TLSMode string
+
+const (
+	TLSStartTLS TLSMode = "starttls" // Connect and upgrade with STARTTLS (default; fails permanently if server omits STARTTLS).
+	TLSImplicit TLSMode = "implicit" // Connect over implicit TLS (SMTPS, typically port 465).
+	TLSNone     TLSMode = "none"     // Cleartext; allowed only to a loopback host and only with empty credentials.
+)
+
+// Config is the getter interface read by the SMTP transport (§8).
+type Config interface {
+	MessagesSMTPHost() string
+	MessagesSMTPPort() int
+	MessagesSMTPUsername() string
+	MessagesSMTPPassword() cfgx.Secret
+	MessagesSMTPTLS() TLSMode
+	MessagesSMTPTimeout() time.Duration
+}
+
+// Option configures an SMTP Transport.
+type Option func(*options)
+
+// WithTLSConfig overrides the base *tls.Config (used in tests for custom RootCAs; ServerName defaults to Host).
+func WithTLSConfig(c *tls.Config) Option
+
+// Transport delivers Email envelopes over SMTP using the standard library (ADR 0002).
+type Transport struct{ /* unexported */ }
+
+// New validates cfg (refusing non-loopback TLSNone or credentials with TLSNone) and returns an SMTP Transport.
+func New(cfg Config, opts ...Option) (*Transport, error)
+
+// Deliver serializes e as RFC 5322 (text/plain or multipart/alternative with quoted-printable UTF-8 parts and
+// RFC 2047 headers) and sends it over SMTP, mapping 550/551/553 recipient rejections to messages.Undeliverable,
+// other 5xx/auth/STARTTLS failures to messages.Permanent, and 4xx/network errors to temporary errors.
+func (t *Transport) Deliver(ctx context.Context, e messages.Envelope) error
+```
+
+#### 5.2.2 `messages/dir`
+
+```go
+package dir // import "github.com/epistemer/messages/dir"
+
+// Config is the getter interface read by the development directory transport (§8).
+type Config interface {
+	MessagesDirPath() string
+}
+
+// Option configures a directory Transport.
+type Option func(*options)
+
+// WithLogger sets the logger used to emit the startup warning naming the directory path.
+func WithLogger(l *slog.Logger) Option
+
+// Transport writes each delivered envelope atomically to a 0600 file named <id>.eml (Email),
+// <id>.txt (SMS), or <id>.json (Push) inside MessagesDirPath().
+type Transport struct{ /* unexported */ }
+
+// New validates cfg (refusing an empty path), logs a warning that development files in path may hold secret codes, and returns a Transport.
+func New(cfg Config, opts ...Option) (*Transport, error)
+
+// Deliver creates the directory with mode 0700 if needed and writes the envelope atomically via a 0600 temporary file and rename.
+func (t *Transport) Deliver(ctx context.Context, e messages.Envelope) error
+```
+
+#### 5.2.3 `messages/webpush`
+
+```go
+package webpush // import "github.com/epistemer/messages/webpush"
+
+// Config is the getter interface for Web Push VAPID delivery (ADR 0005).
+type Config interface {
+	MessagesWebPushVAPIDPublicKey() string
+	MessagesWebPushVAPIDPrivateKey() cfgx.Secret
+	MessagesWebPushSubscriber() string // mailto: or https: contact URI for VAPID sub claim.
+}
+
+// Subscription is the client's W3C Push API subscription JSON marshaled into Recipient.Address.
+type Subscription struct {
+	Endpoint string            `json:"endpoint"`
+	Keys     SubscriptionKeys  `json:"keys"`
+}
+
+// SubscriptionKeys holds the client's P-256 ECDH public key (p256dh) and 16-byte authentication secret (auth), base64url-encoded.
+type SubscriptionKeys struct {
+	P256DH string `json:"p256dh"`
+	Auth   string `json:"auth"`
+}
+
+// Option configures a Web Push Transport.
+type Option func(*options)
+
+// WithHTTPClient overrides the *http.Client used to POST encrypted payloads to push endpoints.
+func WithHTTPClient(c *http.Client) Option
+
+// Transport delivers Push envelopes over Web Push (RFC 8030) with RFC 8291 (aes128gcm) payload encryption and RFC 8292 (VAPID) ES256 authentication.
+type Transport struct{ /* unexported */ }
+
+// New parses and validates the VAPID key pair and subscriber URI in cfg and returns a Web Push Transport.
+func New(cfg Config, opts ...Option) (*Transport, error)
+
+// Deliver parses e.To.Address as a JSON Subscription, encrypts the JSON payload {"title": e.Subject, "body": e.Text, "data": e.Data}
+// (refusing payloads over 4096 bytes as messages.Permanent), signs the VAPID Authorization header, and POSTs to Endpoint,
+// mapping 404/410 to messages.Undeliverable, 429/503 (with Retry-After) to messages.RetryAfter, other 4xx to messages.Permanent, and 5xx/network errors to temporary errors.
+func (t *Transport) Deliver(ctx context.Context, e messages.Envelope) error
+```
+
+### 5.3 Recorder
+
+```go
+package messages
+
+// Recorder receives terminal state transitions from the delivery loop outside any bbolt transaction.
+type Recorder interface {
+	Record(ctx context.Context, e Event)
+}
+
+// RecorderFunc adapts a function to the Recorder interface.
+type RecorderFunc func(ctx context.Context, e Event)
+
+// Record calls f(ctx, e).
+func (f RecorderFunc) Record(ctx context.Context, e Event)
+
+// Event describes a terminal state transition of a message.
+type Event struct {
+	At      time.Time // Clock time of the transition.
+	ID      ID        // Message ID.
+	Kind    string    // Spec.Key.
+	Channel Channel   // Delivery channel.
+	State   State     // Sent, Failed, Expired, Cancelled, or Lost.
+	Address string    // Full recipient address ONLY when Reason == ReasonUndeliverable; otherwise "".
+	Reason  string    // Fixed reason token (ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit, ReasonCorrupt, or ""); never raw transport error text.
+}
+
+const (
+	ReasonUndeliverable = "undeliverable"        // Transport marked the address or token Undeliverable.
+	ReasonPermanent     = "permanent"            // Transport returned a Permanent error.
+	ReasonRetryLimit    = "retry_limit_exceeded" // Max attempts or max retry age was exhausted.
+	ReasonCorrupt       = "corrupt_record"       // Stored outbox record could not be decoded.
+)
+```
+
+### 5.4 Errors (`errors.messages.*`)
+
+Every public error is declared at package level with `github.com/epistemer/errors`
+(D14) and carries an `errors.Kind`.
+
+| Variable | Key | English text | Kind | Meaning |
+|---|---|---|---|---|
+| `ErrNotFound` | `errors.messages.not_found` | `message not found` | `errors.NotFound` | `Record` or `Cancel` was given an unknown (or pruned) `ID`. |
+| `ErrNotQueued` | `errors.messages.not_queued` | `message is no longer queued` | `errors.Conflict` | `Cancel` was called on a message that is currently claimed in flight or already in a terminal state. |
+| `ErrChannelNotAllowed` | `errors.messages.channel_not_allowed` | `channel is not allowed for this message kind` | `errors.Invalid` | `Recipient.Channel` is not a single bit in `Spec.Channels`. |
+| `ErrNoTransport` | `errors.messages.no_transport` | `no transport is configured for this channel` | `errors.Unavailable` | `Send` was given a `Recipient.Channel` without a registered `Transport`. |
+| `ErrInvalidAddress` | `errors.messages.invalid_address` | `recipient address is not valid` | `errors.Invalid` | `Recipient.Address` is not a bare email address (`Email`), E.164 number (`SMS`), or valid push subscription/token (`Push`). |
+| `ErrControlChar` | `errors.messages.control_char` | `message header contains a control character` | `errors.Invalid` | Address, display name, or rendered subject contains `\r`, `\n`, or a byte `< 0x20` or `0x7f`. |
+| `ErrMissingDeadline` | `errors.messages.missing_deadline` | `secret message requires an expiry time` | `errors.Invalid` | `Send` was called with a `Secret` kind whose `NotAfter` is zero. |
+| `ErrInvalidWindow` | `errors.messages.invalid_window` | `message delivery window is not valid` | `errors.Invalid` | `NotAfter` is already past (`<= now`) or not after `NotBefore` (`<= NotBefore`). |
+| `ErrTooLarge` | `errors.messages.too_large` | `message exceeds the maximum size` | `errors.Invalid` | Rendered envelope exceeds `MessagesMaxSize()`. |
+| `ErrRender` | `errors.messages.render_failed` | `message could not be rendered` | `errors.Internal` | HTML `Renderer.Render` returned an error or produced zero bytes (wraps the cause via `ErrRender.Wrap(err)`). |
+| `ErrDuplicateKind` | `errors.messages.duplicate_kind` | `message kind key is already registered` | `errors.Conflict` | Two distinct `*Kind` declarations with the same `Spec.Key` were sent through the same `Messages`. |
+| `ErrAlreadyRunning` | `errors.messages.already_running` | `delivery loop is already running` | `errors.Conflict` | `Run` was called a second time on the same `Messages`. |
+
+## 6. Language and HTML email layout
+
+```go
+package messages
+
+// EmailLayout returns a Renderer that wraps an email's heading, body text, and optional monospace highlight
+// (such as a sign-in code or action URL, always wrapped in <div dir="ltr">) in a minimal inline-styled HTML document
+// whose <html lang dir> and <body dir> attributes follow i18n.Code(ctx).RTL.
+// When appTitle is non-nil, appTitle.T(ctx) is rendered in the header brand line; when nil, the brand line is omitted (ADR 0004 F4).
+func EmailLayout(appTitle i18n.Ter, heading, body, highlight string) Renderer
+```
+
+## 7. `messages/messagestest` — Testing
+
+```go
+package messagestest // import "github.com/epistemer/messages/messagestest"
+
+// Outbox is a thread-safe in-memory Transport that records delivered envelopes for tests.
+type Outbox struct{ /* unexported */ }
+
+// New returns an empty test Outbox.
+func New() *Outbox
+
+// Deliver records e (or returns and consumes the error queued by Fail).
+func (o *Outbox) Deliver(ctx context.Context, e messages.Envelope) error
+
+// Sent returns a copy of all envelopes successfully delivered to o in delivery order.
+func (o *Outbox) Sent() []messages.Envelope
+
+// Fail configures o so that subsequent Deliver calls fail with err (pass nil to clear).
+func (o *Outbox) Fail(err error)
+
+// Flush calls m.Flush(t.Context()) and fails t with t.Fatal if Flush returns an error.
+func Flush(t testing.TB, m *messages.Messages)
+
+// AssertSent fails t unless at least one envelope with Kind == kind and To.Address == to was delivered to o,
+// and returns the most recently delivered matching envelope.
+func AssertSent(t testing.TB, o *Outbox, kind, to string) messages.Envelope
+
+// Clock is a thread-safe deterministic clock for testing NotBefore, NotAfter, claim leases, backoff, and retention.
+type Clock struct{ /* unexported */ }
+
+// NewClock returns a Clock initialized to t.
+func NewClock(t time.Time) *Clock
+
+// Now returns the clock's current time (pass c.Now to messages.WithClock).
+func (c *Clock) Now() time.Time
+
+// Advance moves the clock forward by d.
+func (c *Clock) Advance(d time.Duration)
+```
+
+## 8. Configuration, `messages/messagesschema`, and `messages/wire`
+
+### 8.1 Core `messages.Config` and `messages/wire`
+
+```go
+package messages
+
+// EmailTransport names the configured email transport in messages.email.transport.
+type EmailTransport string
+
+const (
+	EmailTransportSMTP EmailTransport = "smtp" // Deliver email via messages/smtp.
+	EmailTransportDir  EmailTransport = "dir"  // Deliver email as .eml files via messages/dir.
+)
+
+// Config is the getter interface read by messages.New.
+type Config interface {
+	MessagesRetryAttempts() int
+	MessagesRetryMaxAge() time.Duration
+	MessagesAttemptTimeout() time.Duration // Per-attempt timeout and claim lease duration (ADR 0003).
+	MessagesRetention() time.Duration
+	MessagesMaxSize() int
+	MessagesEmailFromAddress() string
+	MessagesEmailFromName() string
+	MessagesEmailDomain() string // Domain for Message-ID "<id@domain>"; defaults to FromAddress's domain when empty.
+}
+```
+
+```go
+package wire // import "github.com/epistemer/messages/wire"
+
+// EmailConfig combines the email transport selector with smtp.Config and dir.Config.
+type EmailConfig interface {
+	MessagesEmailTransport() messages.EmailTransport
+	smtp.Config
+	dir.Config
+}
+
+// NewEmailTransport constructs either an *smtp.Transport or a *dir.Transport according to cfg.MessagesEmailTransport(),
+// failing with an error if the setting is empty or unknown.
+func NewEmailTransport(cfg EmailConfig, logger *slog.Logger) (messages.Transport, error)
+```
+
+### 8.2 `messages/messagesschema`
+
+`messagesschema` is a nested module (`github.com/epistemer/messages/messagesschema`)
+so `messages` never imports `cfgx/dsl`. Every group is pinned with `GoName` so
+generated getter names never depend on the app's `App.Initialisms`.
+
+```go
+package messagesschema // import "github.com/epistemer/messages/messagesschema"
+
+// Group returns the top-level "messages" cfgx group (GoName "Messages") containing core retry/retention/size keys,
+// the "email" subgroup, and any optional transport subgroups (such as SMTP(), Dir(), WebPush()).
+func Group(members ...dsl.Member) *dsl.GroupDef
+
+// SMTP returns the "smtp" subgroup (GoName "SMTP", nested under "messages") for messages/smtp.Config.
+func SMTP() *dsl.GroupDef
+
+// Dir returns the "dir" subgroup (GoName "Dir", nested under "messages") for messages/dir.Config.
+func Dir() *dsl.GroupDef
+
+// WebPush returns the "webpush" subgroup (GoName "WebPush", nested under "messages") for messages/webpush.Config.
+func WebPush() *dsl.GroupDef
+```
+
+| Group (`GoName`) | Key | Type & modifiers | Default | Generated getter |
+|---|---|---|---|---|
+| `messages` (`Messages`) | `retry.attempts` | `Int`, `Min(1)`, `Max(20)` | `5` | `MessagesRetryAttempts() int` |
+| | `retry.max_age` | `Duration`, `Min(time.Minute)` | `24h` | `MessagesRetryMaxAge() time.Duration` |
+| | `attempt_timeout` | `Duration`, `Min(time.Second)`, `Max(5*time.Minute)` | `30s` | `MessagesAttemptTimeout() time.Duration` |
+| | `retention` | `Duration`, `Min(time.Minute)` | `168h` (7d) | `MessagesRetention() time.Duration` |
+| | `max_size` | `Int`, `Min(1024)` | `262144` (256 KiB) | `MessagesMaxSize() int` |
+| `messages.email` (`Email`) | `transport` | `Enum(EmailTransportSMTP, EmailTransportDir)`, `Required()` | none | `MessagesEmailTransport() messages.EmailTransport` |
+| | `from.address` | `String`, `Required()` | none | `MessagesEmailFromAddress() string` |
+| | `from.name` | `String`, `Mutable()` | `""` | `MessagesEmailFromName() string` |
+| | `domain` | `String` | `""` (uses `from.address` domain) | `MessagesEmailDomain() string` |
+| `messages.smtp` (`SMTP`) | `host` | `String` | `"localhost"` | `MessagesSMTPHost() string` |
+| | `port` | `Int`, `Range(1, 65535)` | `587` | `MessagesSMTPPort() int` |
+| | `username` | `String` | `""` | `MessagesSMTPUsername() string` |
+| | `password` | `Secret` | unset | `MessagesSMTPPassword() cfgx.Secret` |
+| | `tls` | `Enum(TLSStartTLS, TLSImplicit, TLSNone)` (`GoName("TLS")`) | `TLSStartTLS` | `MessagesSMTPTLS() smtp.TLSMode` |
+| | `timeout` | `Duration`, `Min(time.Second)` | `10s` | `MessagesSMTPTimeout() time.Duration` |
+| `messages.dir` (`Dir`) | `path` | `Path` | `""` | `MessagesDirPath() string` |
+| `messages.webpush` (`WebPush`) | `vapid_public_key` | `String`, `Required()` (`GoName("VAPIDPublicKey")`) | none | `MessagesWebPushVAPIDPublicKey() string` |
+| | `vapid_private_key` | `Secret`, `Required()` (`GoName("VAPIDPrivateKey")`) | none | `MessagesWebPushVAPIDPrivateKey() cfgx.Secret` |
+| | `subscriber` | `String`, `Required()` | none | `MessagesWebPushSubscriber() string` |
+
+## 9. `messages/authmessages` — `auth.Sender` implementation
+
+```go
+package authmessages // import "github.com/epistemer/messages/authmessages"
+
+// Links builds the application URLs for auth messages that carry a token.
+// Either function may be nil if the app does not use that flow yet; sending that kind then returns ErrMissingLinkBuilder (ADR 0004 F1).
+type Links struct {
+	Recovery   func(ctx context.Context, token string) (string, error)
+	Invitation func(ctx context.Context, token string) (string, error)
+}
+
+// Locale looks up a user's preferred BCP 47 locale tag; returning "" falls back to i18n.Code(ctx).Code, then the translator's default locale (ADR 0004 F2).
+type Locale func(ctx context.Context, u auth.UserID) (string, error)
+
+// Option configures an auth.Sender at New.
+type Option func(*options)
+
+// WithLocale configures the user locale lookup function (not called when auth.Message.User == "").
+func WithLocale(l Locale) Option
+
+// WithTitle sets the app's brand title (such as a white-label branding.title key) rendered in the HTML email header; when omitted, the header brand line is omitted (ADR 0004 F4).
+func WithTitle(t i18n.Ter) Option
+
+// New returns an auth.Sender that renders and queues auth's eight message kinds through m.
+// It fails with an error if m is nil.
+func New(m *messages.Messages, links Links, opts ...Option) (auth.Sender, error)
+
+// ErrMissingLinkBuilder is returned by Sender.Send when auth requests MsgRecoveryLink or MsgInvitation and the corresponding Links function is nil.
+var ErrMissingLinkBuilder = errors.Key("errors.messages.auth_missing_link_builder", "link builder is not configured for this authentication message", errors.Internal)
+```
+
+### Declared kinds and `i18n.Key` identifiers in `authmessages`
+
+All eight kinds support `messages.Email | messages.SMS` (ADR 0004 F5). Secret
+kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
+`NotAfter`, persisting in the `bbolt` outbox.
+
+| `auth.MessageKind` | `Spec.Key` | `Secret` | Subject `i18n.Key` | Text `i18n.Key` |
+|---|---|---|---|---|
+| `auth.MsgSignInCode` | `"auth.sign_in_code"` | `true` | `messages.auth.sign_in_code.subject` | `messages.auth.sign_in_code.text` (`%s` code) |
+| `auth.MsgRecoveryCode` | `"auth.recovery_code"` | `true` | `messages.auth.recovery_code.subject` | `messages.auth.recovery_code.text` (`%s` code) |
+| `auth.MsgRecoveryLink` | `"auth.recovery_link"` | `true` | `messages.auth.recovery_link.subject` | `messages.auth.recovery_link.text` (`%s` URL) |
+| `auth.MsgInvitation` | `"auth.invitation"` | `true` | `messages.auth.invitation.subject` | `messages.auth.invitation.text` (`%s` URL) |
+| `auth.MsgPasswordChanged` | `"auth.password_changed"` | `false` | `messages.auth.password_changed.subject` | `messages.auth.password_changed.text` |
+| `auth.MsgNewDevice` | `"auth.new_device"` | `false` | `messages.auth.new_device.subject` | `messages.auth.new_device.text` |
+| `auth.MsgFactorAdded` | `"auth.factor_added"` | `false` | `messages.auth.factor_added.subject` | `messages.auth.factor_added.text` |
+| `auth.MsgFactorRemoved` | `"auth.factor_removed"` | `false` | `messages.auth.factor_removed.subject` | `messages.auth.factor_removed.text` |
+
+## 10. Out of v0.1
+
+- Attachments.
+- Bulk and marketing email.
+- Inbound mail and bounce webhooks.
+- DKIM signing (the relay's responsibility).
+- Templates edited in the app beyond their `i18n` texts.
+- More than one process opening the outbox `bbolt` file (neozp D3).
+- Push collapse keys, device token storage in `messages`, or built-in FCM/APNs
+  transports (ADR 0005).
+
+## 11. Open points before the lock
+
+1. **`DECISION NEEDED` — Module boundary for `messages/webpush` (nested Go module vs subpackage of root module):**
+   ADR 0005 §7 specifies `messages/webpush` *"as a nested module
+   `messages/webpush`"*, implemented on the Go standard library's `crypto` and
+   `net/http`. If it uses only the standard library (and `cfgx.Secret`, which
+   the root module already imports for `messages/smtp`), it adds zero external
+   dependencies.
+   - *Proposed default:* Keep `messages/webpush` as a nested module
+     (`github.com/epistemer/messages/webpush`) as ADR 0005 §7 states, so any
+     future vendor helper or Web Push crypto dependency stays isolated from the
+     root module.
+2. **`DECISION NEEDED` — `Each` signature and placement (method on `*Messages` vs package-level function, and partial-failure behavior):**
+   ADR 0005 §2 mentions `messages.Each(recipients, ...)` for sending a message
+   to several devices of one user.
+   - *Proposed default:* Export `func (m *Messages) Each(ctx context.Context,
+     recipients []Recipient, msg Message) ([]ID, error)` on `*Messages`, calling
+     `m.Send` for each recipient in order, appending each returned `ID` (or `""`
+     for a failed slot so indices match `recipients`), and returning
+     `errors.Join` of any errors so one bad device token never aborts delivery
+     to the user's remaining devices.
+3. **`DECISION NEEDED` — `messages/webpush` subscription format in `Recipient.Address` and `Config` keys:**
+   Brief §4 and ADR 0005 say `Recipient.Address` holds a device's *"token or
+   subscription endpoint"*, while Web Push (RFC 8291) requires the client's
+   `endpoint`, `keys.p256dh`, and `keys.auth` to encrypt the payload, plus the
+   sender's VAPID key pair and subscriber contact URI (RFC 8292), which brief
+   §8 does not yet list in the configuration table.
+   - *Proposed default:* For `messages/webpush`, `Recipient.Address` is the
+     W3C PushSubscription JSON (`{"endpoint":"...","keys":{"p256dh":"...","auth":"..."}}`,
+     unmarshaled into `webpush.Subscription`), `Envelope.NotAfter` sets the
+     HTTP `TTL` header (default 24h when zero), and `messagesschema.WebPush()`
+     adds `messages.webpush.{vapid_public_key,vapid_private_key,subscriber}` as
+     in §5.2.3 and §8.2.
+4. **`DECISION NEEDED` — `messages/dir` file format for `Push` envelopes:**
+   Brief §5.2 specifies `.eml` for `Email` and `.txt` for `SMS` in
+   `messages/dir`, written before `Push` joined v0.1 in ADR 0005.
+   - *Proposed default:* `messages/dir` writes `Push` envelopes as `<id>.json`
+     (mode `0600`, atomic rename) containing `{id, kind, to, subject, text,
+     data, not_after}`, and `messages/dir` can be registered for `Email`,
+     `SMS`, and `Push`.
+5. **`DECISION NEEDED` — Core `Config` getter for email sender (`From`) and `AttemptTimeout`:**
+   Brief §5.3 and ADR 0003 Consequences §3 note that the core loop requires an
+   attempt timeout (`attempt_timeout`), and brief §5.2 fixes `Envelope.From`
+   and `Envelope.MessageID` (`<id@domain>`) at `Send` time from the
+   `messages.email` group (§8).
+   - *Proposed default:* Include `MessagesAttemptTimeout() time.Duration`
+     (`messages.attempt_timeout`, default `30s`) and the three `messages.email`
+     sender getters (`MessagesEmailFromAddress`, `MessagesEmailFromName`,
+     `MessagesEmailDomain`) in `messages.Config` as in §8.1, while
+     `MessagesEmailTransport()` is read by `messages/wire.NewEmailTransport`.
+6. **`DECISION NEEDED` — `Messages.Compact` signature for reclaiming `bbolt` freelist pages:**
+   Brief §5.3 (updated from ADR 0003) states that *"the outbox offers
+   `Compact`"*, without giving its Go signature. In `go.etcd.io/bbolt`,
+   `bbolt.Compact(dst, src, txMaxSize)` writes a compacted copy into an opened
+   destination `*bbolt.DB`.
+   - *Proposed default:* `func (m *Messages) Compact(dst *bbolt.DB) error`,
+     which runs `bbolt.Compact(dst, m.db, 0)` while coordinating with the loop.
+7. **`DECISION NEEDED` — `EmailLayout` signature and export:**
+   Brief §6 specifies that the package offers a minimal email layout with
+   inline styles taking `dir` and `lang` from the locale and the app's name as
+   an `i18n.Ter`, without giving its Go signature in §4 or §5.
+   - *Proposed default:* Export `func EmailLayout(appTitle i18n.Ter, heading,
+     body, highlight string) Renderer` in package `messages` (matching Spike S3,
+     ADR 0004), and allow `authmessages` to use it with `WithTitle(t i18n.Ter)`.
+8. **`DECISION NEEDED` — `auth.Message` contextual fields for security notices (ADR 0004 F3):**
+   In `github.com/epistemer/auth` v0.3.0, `auth.Message` carries no device
+   label, factor label, or `auth.Client`, nor the user's display name.
+   - *Proposed default:* Keep `authmessages` v0.1 compatible with `auth` v0.3.0
+     using timeless, generic default notice texts (§9), and amend
+     `authmessages` to include device/factor labels if `auth` adds `Label` and
+     `Client` to `auth.Message`.
+
+## 12. Amendments
+
+| Date | Change |
+|---|---|
+| 2026-11-29 | Drafted from `docs/brief.md` §§4–10 and ADRs 0002–0005 for M0.5 review and lock. |
