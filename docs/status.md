@@ -49,3 +49,5 @@
   core.
 
 - M1, M2, smtp and webpush merged (PRs 5–8); dir, wire, messagestest, messagesschema and authmessages in PR 9. ADR 0005 now records the RFC check. Next: README, the `messages` skill, the v0.1.0 tag.
+
+- v0.1.0 released 2026-11-29: `v0.1.0`, `webpush/v0.1.0`, `messagesschema/v0.1.0`, `authmessages/v0.1.0`. M1–M6 are built by Gemini 4 Argon (and Flash for messagestest) and reviewed by Claude; CI is green on three platforms. Interface amendments A1–A3 record built behaviour. Next: Confab replaces its outbox with `authmessages` and `dir`, which closes that part of neozp I1.

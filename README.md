@@ -103,10 +103,7 @@ env := messagestest.AssertSent(t, out, OrderShipped.Key(), "sara@confab.example"
 | `github.com/epistemer/messages/messagesschema` | `messagesschema` | Nested module providing `cfgx/dsl` schema groups (`Group`, `SMTP`, `Dir`, `WebPush`) pinned with `GoName` |
 | `github.com/epistemer/messages/authmessages` | `authmessages` | Nested module implementing `auth.Sender` for `github.com/epistemer/auth`'s eight authentication message kinds |
 
-During pre-release development on the repository before tagging `v0.1.0`, the
-nested modules (`webpush/go.mod`, `messagesschema/go.mod`, and
-`authmessages/go.mod`) carry local `replace` directives pointing to `../` (and
-`../webpush`); those `replace` directives go away at the `v0.1.0` tag.
+v0.1.0 is tagged for the root module and for `webpush`, `messagesschema` and `authmessages` (2026-11-29); the nested modules require `messages v0.1.0`.
 
 ## Status and documents
 
