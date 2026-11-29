@@ -43,3 +43,7 @@
 - M0.5: `docs/interface.md` drafted by Gemini 4 Argon (Medium) from the brief
   and ADRs 0002–0005; Claude read it as the cross-family review. It ends with
   eight `DECISION NEEDED` points, each with a default (§11), for epistemer.
+
+- epistemer locked `docs/interface.md` (M0.5) with the defaults of its eight
+  open points. M0 is done. Next: plan M1 onwards in the roadmap and build the
+  core.

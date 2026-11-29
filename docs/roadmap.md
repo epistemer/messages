@@ -12,11 +12,18 @@ delegated by epistemer on 2026-11-24. First of the three new neozp packages
 | ☑ | M0.2 A review of the brief by the other model family | its findings fixed or answered ([review 0001](reviews/0001-brief.md), 2026-11-24) |
 | ☑ | M0.3 epistemer answers the brief's open questions (§11) | answered 2026-11-29: the defaults, except Q7 (push in v0.1) |
 | ☑ | M0.4 Spikes S1 (SMTP), S2 (the outbox), S3 (auth in Confab), S4 (push), each recorded as an ADR | ADRs 0002–0005 written (2026-11-29) |
-| ◐ | M0.5 `docs/interface.md` with a cross-model review, locked by epistemer | drafted 2026-11-29 (Gemini 4 Argon (Medium), reviewed by Claude); §11's eight open points wait on epistemer |
+| ☑ | M0.5 `docs/interface.md` with a cross-model review, locked by epistemer | locked 2026-11-29, with the defaults of §11 |
 
-## M1 onwards: build, planned at the lock
+## M1 onwards: build (planned at the lock, 2026-11-29)
 
-Expected: the core (model, rendering, outbox, loop), `messages/smtp`,
-`messages/dir`, `messagestest`, `messagesschema`, `authmessages`, the docs
-and the `messages` skill, then v0.1.0. Confab then deletes its outbox, which
-closes that part of neozp roadmap I1.
+Each milestone is a PR with tests and a review; the leaf packages in M3
+start as soon as M1 has merged the shared types.
+
+| ✓ | Item | Done when |
+|---|---|---|
+| ☐ | M1 core types: `Channel`, `Recipient`, `Spec`, `Declare`, `Kind`, `Message`, `Envelope`, `Transport`, error markers, `Config`, `Record`, `State` (interface.md §4, §5.2) | compiles, with tests of `Declare` and the markers |
+| ☐ | M2 `Send`, rendering and validation (§2 item 6), the outbox and the delivery loop, from spikes S2's code: `New`, `Run`, `Flush`, `Cancel`, `Record`, `Each`, `Compact`, `EmailLayout` | tests: at-least-once, secrets off disk, backoff, expiry, test clock |
+| ☐ | M3 transports, in parallel after M1: `messages/smtp` (S1's code), `messages/dir`, `messages/webpush` (RFC 8291 test vectors), `messages/wire` | each against its tests; smtp against Mailpit in CI |
+| ☐ | M4 `messagestest` and `messagesschema` (cfgx groups, pinned with `GoName`) | the package's own tests use them |
+| ☐ | M5 `authmessages` (S3's code) | every auth kind, `en` and `ar` |
+| ☐ | M6 docs, the `messages` skill, CI, the v0.1.0 tag | Confab deletes its outbox, which closes that part of neozp roadmap I1 |

@@ -1,6 +1,7 @@
-# messages — Developer Interface (v0.1, draft)
+# messages — Developer Interface (v0.1, locked)
 
-> Status: **drafted on 2026-11-29** for epistemer to lock (roadmap M0.5), from
+> Status: **locked by epistemer on 2026-11-29** (roadmap M0.5), with the defaults
+> of the eight points in §11. Drafted the same day from
 > the design brief ([brief.md](brief.md) §§4–10) and spikes S1–S4
 > ([ADR 0002](adr/0002-smtp.md), [ADR 0003](adr/0003-outbox.md),
 > [ADR 0004](adr/0004-auth-in-confab.md), [ADR 0005](adr/0005-push.md)).
@@ -8,8 +9,7 @@
 >
 > Section numbers §§4–10 follow the brief's so cross-references hold. Open
 > points where the brief and ADRs are silent or need confirmation before the
-> lock are listed in §11, each marked `DECISION NEEDED` with a proposed
-> default.
+> lock were listed in §11; epistemer took the default of each.
 
 ## 1. Modules and packages
 
@@ -709,72 +709,72 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 
 ## 11. Open points before the lock
 
-1. **`DECISION NEEDED` — Module boundary for `messages/webpush` (nested Go module vs subpackage of root module):**
+1. ****Decided (default, 2026-11-29)** — Module boundary for `messages/webpush` (nested Go module vs subpackage of root module):**
    ADR 0005 §7 specifies `messages/webpush` *"as a nested module
    `messages/webpush`"*, implemented on the Go standard library's `crypto` and
    `net/http`. If it uses only the standard library (and `cfgx.Secret`, which
    the root module already imports for `messages/smtp`), it adds zero external
    dependencies.
-   - *Proposed default:* Keep `messages/webpush` as a nested module
+   - *Default, taken:* Keep `messages/webpush` as a nested module
      (`github.com/epistemer/messages/webpush`) as ADR 0005 §7 states, so any
      future vendor helper or Web Push crypto dependency stays isolated from the
      root module.
-2. **`DECISION NEEDED` — `Each` signature and placement (method on `*Messages` vs package-level function, and partial-failure behavior):**
+2. ****Decided (default, 2026-11-29)** — `Each` signature and placement (method on `*Messages` vs package-level function, and partial-failure behavior):**
    ADR 0005 §2 mentions `messages.Each(recipients, ...)` for sending a message
    to several devices of one user.
-   - *Proposed default:* Export `func (m *Messages) Each(ctx context.Context,
+   - *Default, taken:* Export `func (m *Messages) Each(ctx context.Context,
      recipients []Recipient, msg Message) ([]ID, error)` on `*Messages`, calling
      `m.Send` for each recipient in order, appending each returned `ID` (or `""`
      for a failed slot so indices match `recipients`), and returning
      `errors.Join` of any errors so one bad device token never aborts delivery
      to the user's remaining devices.
-3. **`DECISION NEEDED` — `messages/webpush` subscription format in `Recipient.Address` and `Config` keys:**
+3. ****Decided (default, 2026-11-29)** — `messages/webpush` subscription format in `Recipient.Address` and `Config` keys:**
    Brief §4 and ADR 0005 say `Recipient.Address` holds a device's *"token or
    subscription endpoint"*, while Web Push (RFC 8291) requires the client's
    `endpoint`, `keys.p256dh`, and `keys.auth` to encrypt the payload, plus the
    sender's VAPID key pair and subscriber contact URI (RFC 8292), which brief
    §8 does not yet list in the configuration table.
-   - *Proposed default:* For `messages/webpush`, `Recipient.Address` is the
+   - *Default, taken:* For `messages/webpush`, `Recipient.Address` is the
      W3C PushSubscription JSON (`{"endpoint":"...","keys":{"p256dh":"...","auth":"..."}}`,
      unmarshaled into `webpush.Subscription`), `Envelope.NotAfter` sets the
      HTTP `TTL` header (default 24h when zero), and `messagesschema.WebPush()`
      adds `messages.webpush.{vapid_public_key,vapid_private_key,subscriber}` as
      in §5.2.3 and §8.2.
-4. **`DECISION NEEDED` — `messages/dir` file format for `Push` envelopes:**
+4. ****Decided (default, 2026-11-29)** — `messages/dir` file format for `Push` envelopes:**
    Brief §5.2 specifies `.eml` for `Email` and `.txt` for `SMS` in
    `messages/dir`, written before `Push` joined v0.1 in ADR 0005.
-   - *Proposed default:* `messages/dir` writes `Push` envelopes as `<id>.json`
+   - *Default, taken:* `messages/dir` writes `Push` envelopes as `<id>.json`
      (mode `0600`, atomic rename) containing `{id, kind, to, subject, text,
      data, not_after}`, and `messages/dir` can be registered for `Email`,
      `SMS`, and `Push`.
-5. **`DECISION NEEDED` — Core `Config` getter for email sender (`From`) and `AttemptTimeout`:**
+5. ****Decided (default, 2026-11-29)** — Core `Config` getter for email sender (`From`) and `AttemptTimeout`:**
    Brief §5.3 and ADR 0003 Consequences §3 note that the core loop requires an
    attempt timeout (`attempt_timeout`), and brief §5.2 fixes `Envelope.From`
    and `Envelope.MessageID` (`<id@domain>`) at `Send` time from the
    `messages.email` group (§8).
-   - *Proposed default:* Include `MessagesAttemptTimeout() time.Duration`
+   - *Default, taken:* Include `MessagesAttemptTimeout() time.Duration`
      (`messages.attempt_timeout`, default `30s`) and the three `messages.email`
      sender getters (`MessagesEmailFromAddress`, `MessagesEmailFromName`,
      `MessagesEmailDomain`) in `messages.Config` as in §8.1, while
      `MessagesEmailTransport()` is read by `messages/wire.NewEmailTransport`.
-6. **`DECISION NEEDED` — `Messages.Compact` signature for reclaiming `bbolt` freelist pages:**
+6. ****Decided (default, 2026-11-29)** — `Messages.Compact` signature for reclaiming `bbolt` freelist pages:**
    Brief §5.3 (updated from ADR 0003) states that *"the outbox offers
    `Compact`"*, without giving its Go signature. In `go.etcd.io/bbolt`,
    `bbolt.Compact(dst, src, txMaxSize)` writes a compacted copy into an opened
    destination `*bbolt.DB`.
-   - *Proposed default:* `func (m *Messages) Compact(dst *bbolt.DB) error`,
+   - *Default, taken:* `func (m *Messages) Compact(dst *bbolt.DB) error`,
      which runs `bbolt.Compact(dst, m.db, 0)` while coordinating with the loop.
-7. **`DECISION NEEDED` — `EmailLayout` signature and export:**
+7. ****Decided (default, 2026-11-29)** — `EmailLayout` signature and export:**
    Brief §6 specifies that the package offers a minimal email layout with
    inline styles taking `dir` and `lang` from the locale and the app's name as
    an `i18n.Ter`, without giving its Go signature in §4 or §5.
-   - *Proposed default:* Export `func EmailLayout(appTitle i18n.Ter, heading,
+   - *Default, taken:* Export `func EmailLayout(appTitle i18n.Ter, heading,
      body, highlight string) Renderer` in package `messages` (matching Spike S3,
      ADR 0004), and allow `authmessages` to use it with `WithTitle(t i18n.Ter)`.
-8. **`DECISION NEEDED` — `auth.Message` contextual fields for security notices (ADR 0004 F3):**
+8. ****Decided (default, 2026-11-29)** — `auth.Message` contextual fields for security notices (ADR 0004 F3):**
    In `github.com/epistemer/auth` v0.3.0, `auth.Message` carries no device
    label, factor label, or `auth.Client`, nor the user's display name.
-   - *Proposed default:* Keep `authmessages` v0.1 compatible with `auth` v0.3.0
+   - *Default, taken:* Keep `authmessages` v0.1 compatible with `auth` v0.3.0
      using timeless, generic default notice texts (§9), and amend
      `authmessages` to include device/factor labels if `auth` adds `Label` and
      `Client` to `auth.Message`.
@@ -784,3 +784,4 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 | Date | Change |
 |---|---|
 | 2026-11-29 | Drafted from `docs/brief.md` §§4–10 and ADRs 0002–0005 for M0.5 review and lock. |
+| 2026-11-29 | **Locked by epistemer** with the defaults of the eight points in §11. Point 8 stays open on the auth side (a board item): generic notices until `auth.Message` gains `Label` and `Client`. |
