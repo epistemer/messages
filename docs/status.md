@@ -53,3 +53,10 @@
 - v0.1.0 released 2026-11-29: `v0.1.0`, `webpush/v0.1.0`, `messagesschema/v0.1.0`, `authmessages/v0.1.0`. M1–M6 are built by Gemini 4 Argon (and Flash for messagestest) and reviewed by Claude; CI is green on three platforms. Interface amendments A1–A3 record built behaviour. Next: Confab replaces its outbox with `authmessages` and `dir`, which closes that part of neozp I1.
 
 - v0.2.0 released 2026-11-29 (`v0.2.0`, `messagesschema/v0.2.0`; webpush and authmessages stay v0.1.0): amendment A4, epistemer's defaults for Confab F38–F41, with F43 fixed in the guide. Confab runs on it (example#6). Open: F42 (authmessages ships English only).
+
+- P1 ([ADR 0006](adr/0006-protobuf-records.md), amendment A5, PR #17): the outbox stores protobuf records, as epistemer's rule for binary serialization asks. neozp's progress report of 2026-11-29 (§5.4) found the JSON.
+  - `New` upgrades a v0.1 or v0.2 outbox in place, in one transaction. This is tested against bytes v0.2.0 wrote, one message in each state. `New` refuses a newer layout.
+  - Times are `Timestamp`, since an app's deadline can be in 9999. `Data` keeps nil apart from empty.
+  - No exported signature changes.
+  - Review [0002](reviews/0002-protobuf-records.md) ran on GPT-OSS 120B (Medium), because every Gemini model was quota-exhausted. None of its nine findings led to a change.
+  - Next: tag v0.3.0 and move Confab onto it. cfgx's store also writes JSON; that goes on the board as a follow-up for cfgx.
