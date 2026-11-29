@@ -20,3 +20,10 @@
   Q7**: push is in v0.1. D3 and §10 changed; spike S4 (push) joins S1–S3
   and must be recorded before the interface is locked.
 - Next: spikes S1–S4.
+- S1 (SMTP, ADR 0002): the standard library wins; both options need our own
+  control-byte and cleartext guards. S2 (the outbox, ADR 0003): crash and
+  at-least-once confirmed, secrets never reach the file; ordinary bodies
+  stay in freed pages until reuse, so §5.3 now says deletion is logical.
+  Run by Gemini 4 Argon (Medium) in worktrees outside the repo; I reviewed
+  the ADRs and re-ran the tests (S1's needs Mailpit and skips without it).
+- Next: S3 (auth in Confab) and S4 (push).

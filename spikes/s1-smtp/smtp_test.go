@@ -64,7 +64,7 @@ func requireMailpit(t *testing.T) {
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(mailpitHTTPBase + "/api/v1/messages")
 	if err != nil {
-		t.Fatalf("Mailpit HTTP API not reachable at %s: %v", mailpitHTTPBase, err)
+		t.Skipf("Mailpit not running at %s (docker run -p 1025:1025 -p 8025:8025 axllent/mailpit): %v", mailpitHTTPBase, err)
 	}
 	_ = resp.Body.Close()
 }
