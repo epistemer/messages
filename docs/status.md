@@ -47,3 +47,5 @@
 - epistemer locked `docs/interface.md` (M0.5) with the defaults of its eight
   open points. M0 is done. Next: plan M1 onwards in the roadmap and build the
   core.
+
+- M1, M2, smtp and webpush merged (PRs 5–8); dir, wire, messagestest, messagesschema and authmessages in PR 9. ADR 0005 now records the RFC check. Next: README, the `messages` skill, the v0.1.0 tag.
