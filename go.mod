@@ -9,6 +9,7 @@ require (
 )
 
 require (
-	golang.org/x/sys v0.45.0 // indirect
+	github.com/epistemer/cfgx v0.3.1 // indirect
+	golang.org/x/sys v0.49.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
