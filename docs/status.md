@@ -27,3 +27,15 @@
   Run by Gemini 4 Argon (Medium) in worktrees outside the repo; I reviewed
   the ADRs and re-ran the tests (S1's needs Mailpit and skips without it).
 - Next: S3 (auth in Confab) and S4 (push).
+- S3 (auth in Confab, ADR 0004; Gemini 4 Argon (Medium) built it): all eight
+  kinds fit. The brief's §9 changed: nil links allowed, `WithLocale` and
+  `WithTitle` options, locale falls back to the request's. `Send` renders
+  `Subject` and `HTML` only for email.
+- S4 (push, ADR 0005): `Push` is a channel of the same model, one device per
+  `Send`, a gone token is `Undeliverable`, Web Push (VAPID) ships as a nested
+  module. The provider lookup is unchecked against the providers' pages.
+- Open for epistemer (API design, in auth): F3 of ADR 0004 asks auth to add
+  `Label` and `Client` to `auth.Message`, so notices can say which device or
+  factor. Meanwhile the default notices stay generic.
+- Next: M0.5, `docs/interface.md`, with a cross-model review, for epistemer
+  to lock.
