@@ -833,6 +833,9 @@ The nested module `github.com/epistemer/messages/authmessages` implements
 - `authmessages.Links` builds the application URLs for `Recovery` and
   `Invitation` tokens. Either builder may be `nil` if the app does not use that
   flow yet; sending that kind then returns `authmessages.ErrMissingLinkBuilder`.
+- The page a link opens only renders a POST form; the app calls auth's
+  `Follow` or `Accept` in the POST, because a GET never changes state
+  (neozp D9).
 - `authmessages.WithLocale(fn)` resolves a user's preferred BCP 47 locale tag by
   `auth.UserID`; returning `""` (or omitting `WithLocale`) falls back to
   `i18n.Code(ctx).Code`, then the translator's default locale.
