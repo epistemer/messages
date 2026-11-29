@@ -1,0 +1,14 @@
+module github.com/epistemer/messages
+
+go 1.27.4
+
+require (
+	github.com/epistemer/errors v0.2.0
+	github.com/epistemer/i18n v0.4.0
+	go.etcd.io/bbolt v1.5.0
+)
+
+require (
+	golang.org/x/sys v0.45.0 // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
+)
