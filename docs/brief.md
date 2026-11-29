@@ -105,12 +105,13 @@ type Channel int
 const (
 	Email Channel = 1 << iota
 	SMS
+	Push // one device: Address is its token or subscription endpoint (S4, ADR 0005)
 )
 
 // A Recipient is who receives a message, and in which language.
 type Recipient struct {
 	Channel Channel
-	Address string // a bare email address, or an E.164 phone number
+	Address string // a bare email address, an E.164 phone number, or a push token
 	Name    string // optional: the display name in an email's To
 	Locale  string // the recipient's language; the translator's default locale when empty
 }
@@ -123,6 +124,7 @@ type Spec[D any] struct {
 	Subject  func(ctx context.Context, d D) string  // required for Email
 	Text     func(ctx context.Context, d D) string  // required
 	HTML     func(ctx context.Context, d D) Renderer // optional; Email only
+	Data     func(ctx context.Context, d D) map[string]string // optional; Push only: the payload's data (S4)
 }
 
 // Renderer is what an HTML body is; a templ.Component is one.
@@ -178,6 +180,10 @@ var TalkAcceptedMsg = messages.Declare(messages.Spec[TalkAccepted]{
 - a secret kind without a `NotAfter`;
 - an envelope over the size limit (§8);
 - an HTML part that renders nothing or fails.
+
+`Send` calls `Subject` and `HTML` only for an email recipient, and `Data`
+only for a push one (S3, F5): on an SMS envelope `Subject` and `HTML` are
+empty. For push, `Subject` is the title and `Text` the body.
 
 Two kinds with one key sent through the same `Messages` is an error.
 
@@ -396,8 +402,13 @@ transports take their own configuration, as an app's provider does.
 package authmessages // github.com/epistemer/messages/authmessages, a nested module
 
 // New returns an auth.Sender that sends auth's messages through m, with
-// default texts for each auth.MessageKind. It refuses nil functions in links.
-func New(m *messages.Messages, links Links, locale Locale) (auth.Sender, error)
+// default texts for each auth.MessageKind. A nil link function is allowed
+// for an app without recovery or invitations: sending that kind then
+// fails with an error (S3, F1).
+func New(m *messages.Messages, links Links, opts ...Option) (auth.Sender, error)
+
+func WithLocale(l Locale) Option // optional
+func WithTitle(t i18n.Ter) Option // the app's name in the email layout; omitted, the layout has no brand line
 
 // Links builds the URLs auth leaves to the app.
 type Links struct {
@@ -405,8 +416,9 @@ type Links struct {
 	Invitation func(ctx context.Context, token string) (string, error)
 }
 
-// Locale returns a user's language; "" means the default. It isn't called
-// for a message without a user.
+// Locale returns a user's language. It isn't called for a message without a
+// user. When it is absent or returns "", the language of the request's
+// context is used, then the translator's default (S3, F2).
 type Locale func(ctx context.Context, u auth.UserID) (string, error)
 ```
 
