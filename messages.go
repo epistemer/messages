@@ -53,11 +53,6 @@ func (c Channel) String() string {
 	return strings.Join(parts, "|")
 }
 
-// isSingle reports whether c has exactly one valid channel bit set.
-func (c Channel) isSingle() bool {
-	return c == Email || c == SMS || c == Push
-}
-
 // Sender is the fixed From address and optional display name stamped on an Email envelope at Send.
 type Sender struct {
 	Address string // Bare RFC 5322 email address.
