@@ -288,9 +288,13 @@ guide shows how, with a toy provider over HTTP.
 - A message past its `NotAfter` is `Expired` without being sent.
 - An outbox record that can't be read is set aside as `Failed`, logged by
   id, and never stops the loop.
-- Once sent, failed, expired or cancelled, a message's body leaves the
-  outbox, and its `Record` is kept for the configured retention, then
-  pruned.
+- Once sent, failed, expired or cancelled, a message's body is deleted
+  from the outbox, and its `Record` is kept for the configured retention,
+  then pruned. The deletion is logical: bbolt keeps freed pages in the file
+  until a later write reuses them or the file is compacted (spike S2,
+  [ADR 0003](adr/0003-outbox.md)). Only a `Secret` message is never on disk
+  (§5.4), so ordinary kinds must not carry a secret. The core config has an
+  attempt timeout, and the outbox offers `Compact`.
 
 ### 5.4 Secret messages
 
