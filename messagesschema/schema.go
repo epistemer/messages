@@ -20,19 +20,50 @@ import (
 	"github.com/epistemer/messages/smtp"
 )
 
+// Defaults gives an app its own defaults for keys the fragment would
+// otherwise leave required or empty (A4, F38). A zero field keeps the
+// fragment's own default; a non-zero FromAddress makes from.address optional,
+// and a non-zero Transport makes email.transport optional.
+type Defaults struct {
+	Transport   messages.EmailTransport // email.transport
+	FromAddress string                  // email.from.address
+	FromName    string                  // email.from.name
+	Outbox      string                  // outbox, the outbox's own bbolt file
+}
+
 // Group returns the top-level "messages" cfgx group (GoName "Messages") containing core retry/retention/size keys,
-// the "email" subgroup, and any optional transport subgroups (such as SMTP(), Dir(), WebPush()).
-func Group(members ...dsl.Member) *dsl.GroupDef {
+// the "email" subgroup, the outbox path, and any optional transport subgroups (such as SMTP(), Dir(), WebPush()).
+func Group(members ...dsl.Member) *dsl.GroupDef { return GroupWith(Defaults{}, members...) }
+
+// GroupWith is Group with the app's own defaults (A4, F38).
+func GroupWith(d Defaults, members ...dsl.Member) *dsl.GroupDef {
+	transport := dsl.Enum("transport", "Email delivery transport", messages.EmailTransportSMTP, messages.EmailTransportDir)
+	if d.Transport != "" {
+		transport = transport.Default(d.Transport)
+	} else {
+		transport = transport.Required()
+	}
+	from := dsl.String("from.address", "Sender From email address")
+	if d.FromAddress != "" {
+		from = from.Default(d.FromAddress)
+	} else {
+		from = from.Required()
+	}
+	outbox := d.Outbox
+	if outbox == "" {
+		outbox = "messages.db"
+	}
 	keys := []dsl.Member{
+		dsl.Path("outbox", "The outbox's own bbolt file").Default(outbox),
 		dsl.Int("retry.attempts", "Maximum delivery attempts per message").Default(5).Min(1).Max(20),
 		dsl.Duration("retry.max_age", "Maximum age for retrying a queued message").Default(24 * time.Hour).Min(time.Minute),
 		dsl.Duration("attempt_timeout", "Per-attempt delivery timeout and claim lease duration").Default(30 * time.Second).Min(time.Second).Max(5 * time.Minute),
 		dsl.Duration("retention", "How long terminal delivery records are kept before pruning").Default(168 * time.Hour).Min(time.Minute),
 		dsl.Int("max_size", "Maximum rendered message envelope size in bytes").Default(262144).Min(1024),
 		dsl.Group("email", "Outgoing email",
-			dsl.Enum("transport", "Email delivery transport", messages.EmailTransportSMTP, messages.EmailTransportDir).Required(),
-			dsl.String("from.address", "Sender From email address").Required(),
-			dsl.String("from.name", "Sender From display name").Default("").Mutable(),
+			transport,
+			from,
+			dsl.String("from.name", "Sender From display name").Default(d.FromName).Mutable(),
 			dsl.String("domain", "Domain for Message-ID headers; uses from.address domain when empty").Default(""),
 		).GoName("Email"),
 	}

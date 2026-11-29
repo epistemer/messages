@@ -18,9 +18,10 @@ import (
 // Compile-time assertions that *Serve satisfies the Config interfaces of
 // messages, messages/smtp, messages/dir, and messages/webpush (interface §8.2).
 var (
-	_ messages.Config = (*Serve)(nil)
-	_ smtp.Config     = (*Serve)(nil)
-	_ webpush.Config  = (*Serve)(nil)
+	_ messages.Config       = (*Serve)(nil)
+	_ messages.OutboxConfig = (*Serve)(nil)
+	_ smtp.Config           = (*Serve)(nil)
+	_ webpush.Config        = (*Serve)(nil)
 )
 
 // messages/dir is implemented on its own milestone branch; assert its locked
@@ -30,13 +31,14 @@ var _ interface {
 } = (*Serve)(nil)
 
 // Messages (the generated group interface for messagesschema.Group(SMTP(), Dir(), WebPush()))
-// has exactly the 19 getters in interface.md §8.2.
+// has exactly the 20 getters in interface.md §8.2.
 var _ interface {
 	MessagesRetryAttempts() int
 	MessagesRetryMaxAge() time.Duration
 	MessagesAttemptTimeout() time.Duration
 	MessagesRetention() time.Duration
 	MessagesMaxSize() int
+	MessagesOutbox() string
 	MessagesEmailTransport() messages.EmailTransport
 	MessagesEmailFromAddress() string
 	MessagesEmailFromName() string
@@ -64,6 +66,7 @@ func TestExactGetters(t *testing.T) {
 		"MessagesEmailFromName",
 		"MessagesEmailTransport",
 		"MessagesMaxSize",
+		"MessagesOutbox",
 		"MessagesRetention",
 		"MessagesRetryAttempts",
 		"MessagesRetryMaxAge",
@@ -113,6 +116,7 @@ func TestDefaultsAndMutable(t *testing.T) {
 		"attempt_timeout":          {s.MessagesAttemptTimeout(), 30 * time.Second},
 		"retention":                {s.MessagesRetention(), 168 * time.Hour},
 		"max_size":                 {s.MessagesMaxSize(), 262144},
+		"outbox":                   {s.MessagesOutbox(), "messages.db"},
 		"email.transport":          {s.MessagesEmailTransport(), messages.EmailTransportSMTP},
 		"email.from.address":       {s.MessagesEmailFromAddress(), "noreply@example.com"},
 		"email.from.name":          {s.MessagesEmailFromName(), ""},
