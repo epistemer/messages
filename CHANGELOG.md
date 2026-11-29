@@ -5,6 +5,21 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [v0.2.0] - 2026-11-29
+
+Amendment A4 (docs/interface.md §12), from Confab's findings F38–F41, taken
+on epistemer's defaults. All additions; nothing breaks.
+
+### Added
+- `messages.OutboxConfig` and `messages.OpenOutbox`, and the
+  `messages.outbox` setting in `messagesschema` (default `messages.db`).
+- `messagesschema.Defaults` and `messagesschema.GroupWith`, so an app gives
+  the fragment its own transport, sender and outbox defaults.
+
+### Changed
+- `messages.New` accepts a nil translator and renders the English defaults.
+- The guide shows the shutdown order (drain requests, then stop `Run`; F43).
+
 ## [v0.1.0] - 2026-11-29
 
 The first release: the whole of the interface locked by epistemer on 2026-11-29

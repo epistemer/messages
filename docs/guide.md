@@ -617,6 +617,31 @@ func Example_customSMSTransport() {
 
 ---
 
+### Stopping a server: drain requests first, then the loop
+
+Give `Run` its own context and cancel it only after the HTTP server has
+finished its in-flight requests, so a code sent by a request that is still
+completing is queued before the loop stops (Confab F43):
+
+```go
+runCtx, stopRun := context.WithCancel(context.Background())
+done := make(chan struct{})
+go func() { defer close(done); _ = m.Run(runCtx) }()
+
+<-ctx.Done() // the signal context
+_ = srv.Shutdown(shutdownCtx) // in-flight requests finish and may Send
+stopRun()                     // now the loop drains and returns
+<-done
+```
+
+Open the outbox file with `messages.OpenOutbox(cfg)` (cfg has
+`MessagesOutbox() string`; `messagesschema` generates it as `messages.outbox`,
+default `messages.db`), and close it after `done`.
+
+`messages.New` accepts a nil translator: texts are then rendered from their
+keys' English defaults. A one-shot command that sends nothing in a person's
+language (a `seed` command) can pass nil.
+
 ## 8. CLI commands that must call `Flush`
 
 `m.Send` only validates, renders, and queues a message; it never waits for

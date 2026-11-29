@@ -98,17 +98,15 @@ func WithBucket(name string) Option {
 	}
 }
 
-// New opens or creates the outbox buckets in db, validates cfg and tr, and returns a Messages instance.
-// It fails if db is nil, cfg is nil or invalid, or tr is nil.
+// New opens or creates the outbox buckets in db, validates cfg, and returns a Messages instance.
+// It fails if db is nil or cfg is nil or invalid. A nil tr is allowed: texts are then rendered
+// from their keys' English defaults, in no particular locale (A4, F39).
 func New(db *bbolt.DB, cfg Config, tr *i18n.Translator, opts ...Option) (*Messages, error) {
 	if db == nil {
 		return nil, errors.New("messages: db is nil")
 	}
 	if cfg == nil {
 		return nil, errors.New("messages: cfg is nil")
-	}
-	if tr == nil {
-		return nil, errors.New("messages: translator is nil")
 	}
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
@@ -299,7 +297,10 @@ func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, err
 		}
 	}
 
-	rctx := i18n.WithContext(ctx, m.tr, m.tr.Match(to.Locale))
+	rctx := ctx
+	if m.tr != nil {
+		rctx = i18n.WithContext(ctx, m.tr, m.tr.Match(to.Locale))
+	}
 	subject, text, htmlBody, data, err := msg.renderParts(rctx, to.Channel)
 	if err != nil {
 		return "", err

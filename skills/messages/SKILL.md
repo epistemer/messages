@@ -5,7 +5,7 @@ description: How to use messages (github.com/epistemer/messages), neozp's outgoi
 
 # Using messages
 
-Written for **messages v0.1.0** (2026-11-29), with `webpush/v0.1.0`,
+Written for **messages v0.2.0** (2026-11-29; A4: `New` takes a nil translator, `OpenOutbox` and the `messages.outbox` key, `messagesschema.GroupWith(Defaults{…})`), with `webpush/v0.1.0`,
 `messagesschema/v0.1.0`, and `authmessages/v0.1.0`, alongside `cfgx`, `i18n`,
 `errors`, and `auth`. Look at the version in the app's `go.mod`; if it's newer,
 read the repo's `CHANGELOG.md`. The source is `/home/epistemer/messages`;
