@@ -1,10 +1,124 @@
 # messages
 
-Message delivery for apps built on neozp: email and SMS that people receive
-in their own language, delivered by a durable outbox that retries, with a
-transport for development that writes files and one for tests that records.
+Message delivery for apps built on [neozp](https://github.com/epistemer/neozp):
+transactional email, SMS, and Web Push notifications that people receive in
+their own language through [i18n](https://github.com/epistemer/i18n).
 
-Part of [neozp](https://github.com/epistemer/neozp). Module path
-`github.com/epistemer/messages`. Nothing is built yet: the design is
-[docs/brief.md](docs/brief.md) and the plan is
-[docs/roadmap.md](docs/roadmap.md).
+- **One declaration model across channels.** Declare a message kind once at
+  package level with `messages.Declare(messages.Spec[D]{...})`. At `Send`, the
+  message is validated and rendered synchronously in the recipient's locale
+  (`to.Locale`) for the target channel (`Email`, `SMS`, or `Push`).
+- **At-least-once durable outbox for ordinary messages.** Ordinary messages
+  (`Secret: false`) are committed to a dedicated `bbolt` outbox before `Send`
+  returns and delivered asynchronously by per-channel workers with exponential
+  backoff, jitter, `RetryAfter` support, and stable `Envelope.ID` /
+  `Envelope.MessageID` (`<id@domain>`) across attempts.
+- **Secrets never touch disk.** Kinds declared with `Secret: true` (sign-in
+  codes, recovery codes, recovery links, invitations) are never written to
+  `bbolt` because copy-on-write freed pages retain deleted values until
+  overwritten or compacted. Secret messages live strictly in memory, require a
+  `NotAfter` deadline, and transition to `Lost` if the delivery loop stops
+  before delivery.
+- **No body or raw error leaks.** No transport writes messages to logs.
+  Operational `slog` records name only `id`, `kind`, `channel`, and a masked
+  recipient address (`s***@confab.example`, `+20***4567`). `Recorder` events
+  expose `Event.Address` solely when `Event.Reason == messages.ReasonUndeliverable`
+  so the app can remove a bounced email or dead push subscription.
+
+## Install
+
+```sh
+go get github.com/epistemer/messages
+go get github.com/epistemer/messages/webpush        # Web Push (RFC 8030 / 8291 / 8292 VAPID)
+go get github.com/epistemer/messages/messagesschema # cfgx schema fragments
+go get github.com/epistemer/messages/authmessages   # auth.Sender for github.com/epistemer/auth
+```
+
+## Quickstart
+
+Declare a kind at package level, open the outbox `bbolt.DB`, wire the email
+transport (`messages/smtp` or `messages/dir`) with `messages/wire`, run the
+delivery loop in the app, and send:
+
+```go
+var (
+	L10nShippedSubject = i18n.Key("shop.order_shipped.subject", "Order %s has shipped")
+	L10nShippedText    = i18n.Key("shop.order_shipped.text", "Order %s is on its way.")
+
+	OrderShipped = messages.Declare(messages.Spec[string]{
+		Key:      "shop.order_shipped",
+		Channels: messages.Email | messages.SMS,
+		Subject:  func(ctx context.Context, id string) string { return L10nShippedSubject.T(ctx, id) },
+		Text:     func(ctx context.Context, id string) string { return L10nShippedText.T(ctx, id) },
+	})
+)
+
+func runApp(ctx context.Context, cfg wire.EmailConfig, mcfg messages.Config, tr *i18n.Translator, log *slog.Logger) error {
+	db, err := bbolt.Open("messages.db", 0o600, nil)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	emailTr, err := wire.NewEmailTransport(cfg, log) // selects messages/smtp or messages/dir
+	if err != nil {
+		return err
+	}
+	m, err := messages.New(db, mcfg, tr, messages.WithTransport(messages.Email, emailTr))
+	if err != nil {
+		return err
+	}
+	go func() { _ = m.Run(ctx) }()
+
+	_, err = m.Send(ctx, messages.Recipient{
+		Channel: messages.Email,
+		Address: "sara@confab.example",
+		Locale:  "ar",
+	}, OrderShipped.With("ORD-42"))
+	return err
+}
+```
+
+In tests, register `messagestest.New()`, call `messagestest.Flush`, and assert
+delivery with `messagestest.AssertSent`:
+
+```go
+out := messagestest.New()
+m, err := messages.New(db, cfg, tr, messages.WithTransport(messages.Email, out))
+_, err = m.Send(ctx, messages.Recipient{Channel: messages.Email, Address: "sara@confab.example"}, OrderShipped.With("ORD-42"))
+messagestest.Flush(t, m)
+env := messagestest.AssertSent(t, out, OrderShipped.Key(), "sara@confab.example")
+```
+
+## Modules and packages
+
+| Module | Package | Purpose |
+|---|---|---|
+| `github.com/epistemer/messages` | `messages` | Message model (`Declare`, `Spec`, `Kind`, `Message`), localized rendering, `bbolt` outbox, delivery loop (`New`, `Send`, `Each`, `Run`, `Flush`, `Cancel`, `Record`, `Compact`), error markers (`Permanent`, `Undeliverable`, `RetryAfter`), and `EmailLayout` |
+| | `messages/smtp` | Email transport over standard library `net/smtp` and `mime/multipart` (STARTTLS, implicit TLS, or loopback-only `none`) |
+| | `messages/dir` | Development file transport writing `<id>.eml`, `<id>.txt`, and `<id>.json` atomically with mode `0600` |
+| | `messages/wire` | Helper `wire.NewEmailTransport` that constructs `messages/smtp` or `messages/dir` from `messages.email.transport` |
+| | `messages/messagestest` | In-memory recording `Outbox`, `Flush`, `AssertSent`, and deterministic `Clock` for tests |
+| `github.com/epistemer/messages/webpush` | `webpush` | Nested module implementing Web Push delivery (RFC 8030, RFC 8291 `aes128gcm` payload encryption, and RFC 8292 VAPID ES256 authentication) |
+| `github.com/epistemer/messages/messagesschema` | `messagesschema` | Nested module providing `cfgx/dsl` schema groups (`Group`, `SMTP`, `Dir`, `WebPush`) pinned with `GoName` |
+| `github.com/epistemer/messages/authmessages` | `authmessages` | Nested module implementing `auth.Sender` for `github.com/epistemer/auth`'s eight authentication message kinds |
+
+During pre-release development on the repository before tagging `v0.1.0`, the
+nested modules (`webpush/go.mod`, `messagesschema/go.mod`, and
+`authmessages/go.mod`) carry local `replace` directives pointing to `../` (and
+`../webpush`); those `replace` directives go away at the `v0.1.0` tag.
+
+## Status and documents
+
+`v0.1.0` is built and tested against the locked contract in
+[docs/interface.md](docs/interface.md) (locked 2026-11-29). Before `v1.0.0`,
+amendments are recorded in [docs/interface.md](docs/interface.md) §12 and
+[CHANGELOG.md](CHANGELOG.md).
+
+- [docs/guide.md](docs/guide.md): task-oriented developer guide with tested examples.
+- [docs/interface.md](docs/interface.md): locked developer contract.
+- [docs/brief.md](docs/brief.md): design brief and record of needs.
+- [docs/adr/](docs/adr/): architecture decision records for SMTP ([0002](docs/adr/0002-smtp.md)), the outbox ([0003](docs/adr/0003-outbox.md)), auth integration ([0004](docs/adr/0004-auth-in-confab.md)), and push ([0005](docs/adr/0005-push.md)).
+- [docs/roadmap.md](docs/roadmap.md) and [docs/status.md](docs/status.md): milestones and session log.
+
+License: [MIT](LICENSE).
