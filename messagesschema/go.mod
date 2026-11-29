@@ -6,8 +6,8 @@ tool github.com/epistemer/cfgx/cmd/cfgx
 
 require (
 	github.com/epistemer/cfgx v0.3.1
-	github.com/epistemer/messages v0.0.0
-	github.com/epistemer/messages/webpush v0.0.0-00010101000000-000000000000
+	github.com/epistemer/messages v0.1.0
+	github.com/epistemer/messages/webpush v0.1.0
 	github.com/spf13/cobra v1.10.2
 )
 
@@ -24,9 +24,3 @@ require (
 	golang.org/x/tools v0.52.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-// remove at the v0.1.0 tag
-replace github.com/epistemer/messages => ../
-
-// remove at the v0.1.0 tag
-replace github.com/epistemer/messages/webpush => ../webpush
