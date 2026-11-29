@@ -314,7 +314,7 @@ func TestDeliverToMailpit(t *testing.T) {
 
 	impls := []struct {
 		name  string
-		build func(cfg Config) ( func(context.Context, Envelope) error, error)
+		build func(cfg Config) (func(context.Context, Envelope) error, error)
 	}{
 		{
 			name: "stdlib",
