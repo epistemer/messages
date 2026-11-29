@@ -60,3 +60,5 @@
   - No exported signature changes.
   - Review [0002](reviews/0002-protobuf-records.md) ran on GPT-OSS 120B (Medium), because every Gemini model was quota-exhausted. None of its nine findings led to a change.
   - Next: tag v0.3.0 and move Confab onto it. cfgx's store also writes JSON; that goes on the board as a follow-up for cfgx.
+
+- v0.3.0 released 2026-11-29 (root module only; `webpush/v0.1.0`, `messagesschema/v0.2.0` and `authmessages/v0.1.0` work with it unchanged): P1, the outbox's protobuf records. Confab runs on it (epistemer/example#9). Its first start upgrades a v0.2 `messages.db` in place, checked end to end through Confab's `openMessages`. proxy.golang.org cached a failed fetch of the new tag for about 30 minutes; it serves v0.3.0 since.

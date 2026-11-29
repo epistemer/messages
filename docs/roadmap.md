@@ -32,4 +32,4 @@ start as soon as M1 has merged the shared types.
 
 | ✓ | Item | Done when |
 |---|---|---|
-| ☐ | P1 the outbox stores protobuf records, as epistemer's rule for binary serialization asks (ADR 0006, amendment A5): `messages_records.proto`, `protoc` with a pinned `protoc-gen-go`, the generated code committed and checked in CI, a layout version, and a v0.2 JSON outbox upgraded in place | CI green; v0.3.0 tagged; Confab on it |
+| ☑ | P1 the outbox stores protobuf records, as epistemer's rule for binary serialization asks (ADR 0006, amendment A5): `messages_records.proto`, `protoc` with a pinned `protoc-gen-go`, the generated code committed and checked in CI, a layout version, and a v0.2 JSON outbox upgraded in place | CI green; v0.3.0 tagged; Confab on it (2026-11-29) |
