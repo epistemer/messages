@@ -422,6 +422,11 @@ type Links struct {
 type Locale func(ctx context.Context, u auth.UserID) (string, error)
 ```
 
+- The page a recovery or invitation link opens only renders a POST form,
+  and the app calls `Follow` or `Accept` in the POST: a GET never changes
+  state ([neozp D9](https://github.com/epistemer/neozp/blob/main/docs/decisions.md),
+  audit A1 and M1). An unsubscribe, once designed, is RFC 8058's one-click
+  `List-Unsubscribe-Post`, never a GET link that unsubscribes.
 - Each of auth's eight message kinds gets a declared kind with English
   texts under `messages.auth.<kind>.*`, editable in the translations page.
 - Codes, recovery links and invitations are `Secret` kinds (§5.4). Their
