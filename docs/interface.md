@@ -687,7 +687,9 @@ func WithLocale(l Locale) Option
 func WithTitle(t i18n.Ter) Option
 
 // New returns an auth.Sender that renders and queues auth's eight message kinds through m.
-// It fails with an error if m is nil.
+// It fails with an error if m is nil. From A6 (v0.2.0), Send tags the message with auth.Message.User through
+// Message.WithSubject, so Record.Subject and every Event.Subject name the user; a user id that fails the tag's
+// rules (longer than MaxSubject bytes, not printable) sends untagged, so the code or link still arrives.
 func New(m *messages.Messages, links Links, opts ...Option) (auth.Sender, error)
 
 // ErrMissingLinkBuilder is returned by Sender.Send when auth requests MsgRecoveryLink or MsgInvitation and the corresponding Links function is nil.

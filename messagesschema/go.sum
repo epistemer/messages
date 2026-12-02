@@ -7,8 +7,8 @@ github.com/epistemer/errors v0.2.0 h1:O440BK4sGpI3SfoyH9iibW7MmNJMyMa3+cR6tghS3s
 github.com/epistemer/errors v0.2.0/go.mod h1:V7Tjdt8m6dN48qfFFeAks21lgphuTh3woJCbRAshLiI=
 github.com/epistemer/i18n v0.4.0 h1:6TfUdMzKPfAvD9mlcs873CptyN6uY/WEFsAfFIAog4I=
 github.com/epistemer/i18n v0.4.0/go.mod h1:vd7+xIQSNyUiWTEAirccNZXTJ5IWyWpBWcaO2texdlM=
-github.com/epistemer/messages v0.2.0 h1:nqbRG7ocwwGcqvOcEEywcV7sP11aWvz3mesGB/yPQH8=
-github.com/epistemer/messages v0.2.0/go.mod h1:oClXjy/h9sDNKuy5iyjhUPKDue4iboLofVP/kvq821s=
+github.com/epistemer/messages v0.4.0 h1:1282qX68m8VqgDo/LfCVPsaXD2e8/68yjmXc93/antw=
+github.com/epistemer/messages v0.4.0/go.mod h1:UrZPnUBxIWUZD9b+qIw/L0hVSchuQdShEM14bbZj4kk=
 github.com/epistemer/messages/webpush v0.1.0 h1:S/URV9m8O3gpHDziWb2LjJc2QgjhZjJhzomCr8lezDA=
 github.com/epistemer/messages/webpush v0.1.0/go.mod h1:ykoizl9Jv0trXlFaJlIRXo/a1IjnZaxVDE8LagmLHf4=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=

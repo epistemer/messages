@@ -71,3 +71,4 @@
   - The Web Push keys are optional in `messagesschema`, and `webpush.New` refuses a missing one by name (F77).
   - Not here: F42 waits for genx (module-shipped producers), and F64 (`Once`) is left to jobs.
 - Waiting on you: nothing.
+- v0.4.0 released 2026-12-02 with `webpush/v0.2.0`, `messagesschema/v0.3.0` and `authmessages/v0.2.0` (the nested modules require the new root and were tagged after it): A6 and ADR 0007. Review [0003](reviews/0003-a6.md) (Gemini 4 Carbon (High)): five fixes, two answered in ADR 0007. Confab moves onto it next (neozp board: F58, F60, F77 done).

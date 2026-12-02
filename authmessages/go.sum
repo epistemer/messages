@@ -8,8 +8,8 @@ github.com/epistemer/errors v0.2.0 h1:O440BK4sGpI3SfoyH9iibW7MmNJMyMa3+cR6tghS3s
 github.com/epistemer/errors v0.2.0/go.mod h1:V7Tjdt8m6dN48qfFFeAks21lgphuTh3woJCbRAshLiI=
 github.com/epistemer/i18n v0.4.0 h1:6TfUdMzKPfAvD9mlcs873CptyN6uY/WEFsAfFIAog4I=
 github.com/epistemer/i18n v0.4.0/go.mod h1:vd7+xIQSNyUiWTEAirccNZXTJ5IWyWpBWcaO2texdlM=
-github.com/epistemer/messages v0.1.0 h1:RLIUj1naVGF9tdZY4apsxaqeDxKWPeALl2r9FTi5h8o=
-github.com/epistemer/messages v0.1.0/go.mod h1:oClXjy/h9sDNKuy5iyjhUPKDue4iboLofVP/kvq821s=
+github.com/epistemer/messages v0.4.0 h1:1282qX68m8VqgDo/LfCVPsaXD2e8/68yjmXc93/antw=
+github.com/epistemer/messages v0.4.0/go.mod h1:UrZPnUBxIWUZD9b+qIw/L0hVSchuQdShEM14bbZj4kk=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=

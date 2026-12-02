@@ -4,6 +4,7 @@ package authmessages // import "github.com/epistemer/messages/authmessages"
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 
 	"github.com/epistemer/auth"
@@ -274,6 +275,16 @@ func (s *sender) Send(ctx context.Context, am auth.Message) error {
 		Channel: ch,
 		Address: am.To,
 		Locale:  loc,
+	}
+	// A6 (Confab F58): tag the message with the user it is about, so an
+	// activity page can tell whom a delivery was for without the address. A
+	// user id that fails the tag's rules (too long, not printable) sends
+	// untagged: the code or link must still reach its owner.
+	if am.User != "" {
+		_, err = s.m.Send(ctx, to, msg.WithSubject(string(am.User)))
+		if !stderrors.Is(err, messages.ErrInvalidSubject) {
+			return err
+		}
 	}
 	_, err = s.m.Send(ctx, to, msg)
 	return err
