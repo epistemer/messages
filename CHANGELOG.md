@@ -29,6 +29,15 @@ from Confab F58, F60 and F77. `messagesschema/v0.3.0`, `webpush/v0.2.0` and
   doesn't send push loads without them. `webpush.New` refuses an empty key or
   subscriber, naming it.
 
+### Nested modules of v0.4.0
+
+- `authmessages/v0.2.0` tags every message with `auth.Message.User` through
+  `WithSubject` (Confab F58); a user id the tag rules refuse sends untagged.
+  It requires messages v0.4.0.
+- `webpush/v0.2.0` refuses an unconfigured key or subscriber by name (F77).
+- `messagesschema/v0.3.0` leaves the Web Push keys optional (F77).
+  Both require messages v0.4.0.
+
 ## [v0.3.0] - 2026-11-29
 
 The outbox stores protobuf records, as epistemer's rule for binary

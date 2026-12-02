@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/epistemer/cfgx v0.3.1
-	github.com/epistemer/messages v0.1.0
+	github.com/epistemer/messages v0.4.0
 )
 
 require (

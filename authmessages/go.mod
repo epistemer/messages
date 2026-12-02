@@ -6,7 +6,7 @@ require (
 	github.com/epistemer/auth v0.3.0
 	github.com/epistemer/errors v0.2.0
 	github.com/epistemer/i18n v0.4.0
-	github.com/epistemer/messages v0.1.0
+	github.com/epistemer/messages v0.4.0
 	go.etcd.io/bbolt v1.5.0
 )
 

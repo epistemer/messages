@@ -705,3 +705,62 @@ func TestNewAndSendValidationErrors(t *testing.T) {
 		t.Errorf("Send with failing Invitation link builder returned %v, want %v", err, linkErr)
 	}
 }
+
+// A6 (Confab F58): the message is tagged with the user's id, which reaches
+// the Record and the Recorder's events; an id the tag rules refuse sends
+// untagged, so the code still arrives.
+func TestUserIDIsTheMessagesSubject(t *testing.T) {
+	tr := setupTranslator(t)
+	now := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	dbPath := filepath.Join(t.TempDir(), "outbox.db")
+	db, err := bbolt.Open(dbPath, 0o600, &bbolt.Options{Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	var mu sync.Mutex
+	var events []messages.Event
+	m, err := messages.New(db, testConfig{}, tr,
+		messages.WithClock(func() time.Time { return now }),
+		messages.WithTransport(messages.Email, &recordingTransport{}),
+		messages.WithRecorder(messages.RecorderFunc(func(_ context.Context, e messages.Event) {
+			mu.Lock()
+			events = append(events, e)
+			mu.Unlock()
+		})),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender, err := authmessages.New(m, authmessages.Links{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := auth.UserID(strings.Repeat("u", messages.MaxSubject+1))
+	for _, u := range []auth.UserID{"u-ada", long} {
+		if err := sender.Send(context.Background(), auth.Message{
+			Kind: auth.MsgSignInCode, Channel: auth.ChannelEmail, To: "ada@example.org", User: u,
+			Code: "123456", Expires: now.Add(10 * time.Minute),
+		}); err != nil {
+			t.Fatalf("Send for %.12q: %v", u, err)
+		}
+	}
+	if err := m.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 2 {
+		t.Fatalf("events = %+v, want 2 sent", events)
+	}
+	subjects := map[string]bool{}
+	for _, e := range events {
+		if e.State != messages.Sent {
+			t.Errorf("event %+v isn't Sent", e)
+		}
+		subjects[e.Subject] = true
+	}
+	if !subjects["u-ada"] || !subjects[""] || len(subjects) != 2 {
+		t.Errorf("event subjects = %v, want the user id for u-ada and none for the id that fails the tag rules", subjects)
+	}
+}
