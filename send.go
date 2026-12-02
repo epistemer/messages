@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/epistemer/errors"
 	"github.com/epistemer/i18n"
@@ -289,6 +291,9 @@ func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, err
 	now := m.now()
 	notBefore := msg.scheduledNotBefore()
 	notAfter := msg.scheduledNotAfter()
+	if err := checkSubject(msg.subjectTag()); err != nil {
+		return "", err
+	}
 	if msg.isSecret() && notAfter.IsZero() {
 		return "", ErrMissingDeadline
 	}
@@ -363,6 +368,7 @@ func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, err
 		Attempts: 0,
 		Created:  now,
 		Updated:  now,
+		Subject:  msg.subjectTag(),
 	}
 	body := storedBody{
 		Envelope:   env,
@@ -421,4 +427,21 @@ func (m *Messages) Each(ctx context.Context, recipients []Recipient, msg Message
 		ids[i] = id
 	}
 	return ids, stderrors.Join(errs...)
+}
+
+// checkSubject refuses a WithSubject tag longer than MaxSubject bytes, or
+// one that isn't valid, printable UTF-8 (it ends up in logs and on pages).
+func checkSubject(s string) error {
+	if len(s) > MaxSubject || !utf8.ValidString(s) {
+		return ErrInvalidSubject
+	}
+	for _, r := range s {
+		// IsPrint also rejects line and paragraph separators, bidi and
+		// zero-width format characters and unassigned runes, which a log
+		// line or an activity page would take as layout.
+		if !unicode.IsPrint(r) {
+			return ErrInvalidSubject
+		}
+	}
+	return nil
 }

@@ -97,6 +97,9 @@ func New(cfg Config, opts ...Option) (*Transport, error) {
 		return nil, errors.New("webpush: nil config")
 	}
 
+	if err := checkConfigured(cfg); err != nil {
+		return nil, err
+	}
 	rawPub, err := decodeBase64URL(strings.TrimSpace(cfg.MessagesWebPushVAPIDPublicKey()))
 	if err != nil {
 		return nil, fmt.Errorf("webpush: invalid VAPID public key encoding: %w", err)
@@ -458,4 +461,24 @@ func parseRetryAfter(val string, now time.Time) (time.Duration, bool) {
 func decodeBase64URL(s string) ([]byte, error) {
 	s = strings.TrimRight(s, "=")
 	return base64.RawURLEncoding.DecodeString(s)
+}
+
+// checkConfigured refuses a missing key by name (A6, Confab F77): the schema
+// no longer marks the keys required, so an app that doesn't send push can
+// leave them out, and one that does fails here, at start.
+func checkConfigured(cfg Config) error {
+	var missing []string
+	if strings.TrimSpace(cfg.MessagesWebPushVAPIDPublicKey()) == "" {
+		missing = append(missing, "messages.webpush.vapid_public_key")
+	}
+	if strings.TrimSpace(cfg.MessagesWebPushVAPIDPrivateKey().Reveal()) == "" {
+		missing = append(missing, "messages.webpush.vapid_private_key")
+	}
+	if strings.TrimSpace(cfg.MessagesWebPushSubscriber()) == "" {
+		missing = append(missing, "messages.webpush.subscriber")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("webpush: not configured, set %s", strings.Join(missing, ", "))
+	}
+	return nil
 }

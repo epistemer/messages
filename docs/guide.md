@@ -296,7 +296,7 @@ The nested module `github.com/epistemer/messages/webpush` implements Web Push
 delivery over RFC 8030, RFC 8291 (`aes128gcm` payload encryption), and RFC 8292
 (VAPID ES256 authentication) using the Go standard library.
 
-1. **VAPID configuration (`webpush.Config`).** Provide a base64url-encoded
+1. **VAPID configuration (`webpush.Config`).** The schema leaves the three keys optional (A6), so only the command that sends push needs them: `webpush.New` fails at start, naming the missing ones. Provide a base64url-encoded
    uncompressed P-256 public key (`MessagesWebPushVAPIDPublicKey()`), a
    base64url-encoded 32-byte P-256 private key (`MessagesWebPushVAPIDPrivateKey()`),
    and a `mailto:` or `https:` contact URI (`MessagesWebPushSubscriber()`), then

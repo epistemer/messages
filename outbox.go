@@ -74,6 +74,7 @@ func (m *Messages) Cancel(ctx context.Context, id ID) error {
 			At:      now,
 			ID:      id,
 			Kind:    item.Record.Kind,
+			Subject: item.Record.Subject,
 			Channel: item.Record.Channel,
 			State:   Cancelled,
 		}
@@ -118,6 +119,7 @@ func (m *Messages) Cancel(ctx context.Context, id ID) error {
 			At:      now,
 			ID:      id,
 			Kind:    rec.Kind,
+			Subject: rec.Subject,
 			Channel: rec.Channel,
 			State:   Cancelled,
 		}

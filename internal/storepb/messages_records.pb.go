@@ -92,10 +92,14 @@ type Record struct {
 	Channel Channel                `protobuf:"varint,3,opt,name=channel,proto3,enum=messages.store.v1.Channel" json:"channel,omitempty"`
 	// A messages.State, such as "queued". The states are permanent strings
 	// of the API, so they are stored as they are.
-	State         string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
-	Attempts      int64                  `protobuf:"varint,5,opt,name=attempts,proto3" json:"attempts,omitempty"`
-	Created       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created,proto3" json:"created,omitempty"`
-	Updated       *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated,proto3" json:"updated,omitempty"`
+	State    string                 `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
+	Attempts int64                  `protobuf:"varint,5,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	Created  *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created,proto3" json:"created,omitempty"`
+	Updated  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=updated,proto3" json:"updated,omitempty"`
+	// The sender's opaque tag (messages.Message.WithSubject): who the message
+	// is about. Empty when none. Added in layout 1 by messages A6; a record
+	// written before it reads as an empty one.
+	Subject       string `protobuf:"bytes,8,opt,name=subject,proto3" json:"subject,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -179,16 +183,27 @@ func (x *Record) GetUpdated() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Record) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
 // Body is the value of bodies/<id>. It exists while the message is queued.
 type Body struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Envelope      *Envelope              `protobuf:"bytes,1,opt,name=envelope,proto3" json:"envelope,omitempty"`
-	FirstDueAt    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=first_due_at,json=firstDueAt,proto3" json:"first_due_at,omitempty"`
-	NextDueAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=next_due_at,json=nextDueAt,proto3" json:"next_due_at,omitempty"`
-	NotAfter      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`             // unset: no deadline
-	ClaimedUntil  *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=claimed_until,json=claimedUntil,proto3" json:"claimed_until,omitempty"` // unset: not claimed
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Envelope     *Envelope              `protobuf:"bytes,1,opt,name=envelope,proto3" json:"envelope,omitempty"`
+	FirstDueAt   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=first_due_at,json=firstDueAt,proto3" json:"first_due_at,omitempty"`
+	NextDueAt    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=next_due_at,json=nextDueAt,proto3" json:"next_due_at,omitempty"`
+	NotAfter     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`             // unset: no deadline
+	ClaimedUntil *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=claimed_until,json=claimedUntil,proto3" json:"claimed_until,omitempty"` // unset: not claimed
+	// When the first attempt was claimed (messages A6): the origin of
+	// retry.max_age. Unset until then, and in a body a layout-1 build before
+	// A6 wrote; the limit then falls back to first_due_at.
+	FirstAttemptAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=first_attempt_at,json=firstAttemptAt,proto3" json:"first_attempt_at,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Body) Reset() {
@@ -252,6 +267,13 @@ func (x *Body) GetNotAfter() *timestamppb.Timestamp {
 func (x *Body) GetClaimedUntil() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ClaimedUntil
+	}
+	return nil
+}
+
+func (x *Body) GetFirstAttemptAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FirstAttemptAt
 	}
 	return nil
 }
@@ -554,7 +576,7 @@ var File_messages_records_proto protoreflect.FileDescriptor
 
 const file_messages_records_proto_rawDesc = "" +
 	"\n" +
-	"\x16messages_records.proto\x12\x11messages.store.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x80\x02\n" +
+	"\x16messages_records.proto\x12\x11messages.store.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x02\n" +
 	"\x06Record\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x124\n" +
@@ -562,14 +584,16 @@ const file_messages_records_proto_rawDesc = "" +
 	"\x05state\x18\x04 \x01(\tR\x05state\x12\x1a\n" +
 	"\battempts\x18\x05 \x01(\x03R\battempts\x124\n" +
 	"\acreated\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x124\n" +
-	"\aupdated\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aupdated\"\xb3\x02\n" +
+	"\aupdated\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aupdated\x12\x18\n" +
+	"\asubject\x18\b \x01(\tR\asubject\"\xf9\x02\n" +
 	"\x04Body\x127\n" +
 	"\benvelope\x18\x01 \x01(\v2\x1b.messages.store.v1.EnvelopeR\benvelope\x12<\n" +
 	"\ffirst_due_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"firstDueAt\x12:\n" +
 	"\vnext_due_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tnextDueAt\x127\n" +
 	"\tnot_after\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bnotAfter\x12?\n" +
-	"\rclaimed_until\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\fclaimedUntil\"\xf1\x02\n" +
+	"\rclaimed_until\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\fclaimedUntil\x12D\n" +
+	"\x10first_attempt_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x0efirstAttemptAt\"\xf1\x02\n" +
 	"\bEnvelope\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -637,17 +661,18 @@ var file_messages_records_proto_depIdxs = []int32{
 	8,  // 5: messages.store.v1.Body.next_due_at:type_name -> google.protobuf.Timestamp
 	8,  // 6: messages.store.v1.Body.not_after:type_name -> google.protobuf.Timestamp
 	8,  // 7: messages.store.v1.Body.claimed_until:type_name -> google.protobuf.Timestamp
-	4,  // 8: messages.store.v1.Envelope.from:type_name -> messages.store.v1.Sender
-	5,  // 9: messages.store.v1.Envelope.to:type_name -> messages.store.v1.Recipient
-	6,  // 10: messages.store.v1.Envelope.data:type_name -> messages.store.v1.StringMap
-	8,  // 11: messages.store.v1.Envelope.not_after:type_name -> google.protobuf.Timestamp
-	0,  // 12: messages.store.v1.Recipient.channel:type_name -> messages.store.v1.Channel
-	7,  // 13: messages.store.v1.StringMap.entries:type_name -> messages.store.v1.StringMap.EntriesEntry
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	8,  // 8: messages.store.v1.Body.first_attempt_at:type_name -> google.protobuf.Timestamp
+	4,  // 9: messages.store.v1.Envelope.from:type_name -> messages.store.v1.Sender
+	5,  // 10: messages.store.v1.Envelope.to:type_name -> messages.store.v1.Recipient
+	6,  // 11: messages.store.v1.Envelope.data:type_name -> messages.store.v1.StringMap
+	8,  // 12: messages.store.v1.Envelope.not_after:type_name -> google.protobuf.Timestamp
+	0,  // 13: messages.store.v1.Recipient.channel:type_name -> messages.store.v1.Channel
+	7,  // 14: messages.store.v1.StringMap.entries:type_name -> messages.store.v1.StringMap.EntriesEntry
+	15, // [15:15] is the sub-list for method output_type
+	15, // [15:15] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_messages_records_proto_init() }

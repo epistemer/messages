@@ -292,30 +292,32 @@ var keys = [...]engine.Key[values]{
 	},
 	{
 		Path: "messages.webpush.vapid_public_key", Env: "APP_MESSAGES_WEBPUSH_VAPID_PUBLIC_KEY", Flag: "messages-webpush-vapid-public-key",
-		Type: "string", Desc: "VAPID P-256 public key, base64url-encoded", Quote: true, Required: true,
-		Set:    func(v *values, raw string) error { return engine.ParseString(raw, &v.MessagesWebPushVAPIDPublicKey) },
-		IsSet:  func(v *values) bool { return v.MessagesWebPushVAPIDPublicKey != "" },
-		Show:   func(v *values) any { return v.MessagesWebPushVAPIDPublicKey },
-		Kind:   "string",
-		Schema: `{"description":"VAPID P-256 public key, base64url-encoded","type":"string"}`,
+		Type: "string", Desc: "VAPID P-256 public key, base64url-encoded; required by the command that sends push", DefaultText: "", Quote: true,
+		Set:     func(v *values, raw string) error { return engine.ParseString(raw, &v.MessagesWebPushVAPIDPublicKey) },
+		IsSet:   func(v *values) bool { return v.MessagesWebPushVAPIDPublicKey != "" },
+		Show:    func(v *values) any { return v.MessagesWebPushVAPIDPublicKey },
+		Kind:    "string",
+		Schema:  `{"description":"VAPID P-256 public key, base64url-encoded; required by the command that sends push","type":"string"}`,
+		Default: func(v *values) { v.MessagesWebPushVAPIDPublicKey = "" },
 	},
 	{
 		Path: "messages.webpush.vapid_private_key", Env: "APP_MESSAGES_WEBPUSH_VAPID_PRIVATE_KEY", Flag: "",
-		Type: "", Desc: "VAPID P-256 private key, base64url-encoded", FileEnv: true, MaxFileSize: 1048576, Required: true,
+		Type: "", Desc: "VAPID P-256 private key, base64url-encoded; required by the command that sends push", FileEnv: true, MaxFileSize: 1048576,
 		Set:    func(v *values, raw string) error { return engine.ParseSecret(raw, &v.MessagesWebPushVAPIDPrivateKey) },
 		IsSet:  func(v *values) bool { return v.MessagesWebPushVAPIDPrivateKey.IsSet() },
 		Show:   func(v *values) any { return engine.ShowSecret(v.MessagesWebPushVAPIDPrivateKey) },
 		Kind:   "secret",
-		Schema: `{"description":"VAPID P-256 private key, base64url-encoded","type":"string"}`,
+		Schema: `{"description":"VAPID P-256 private key, base64url-encoded; required by the command that sends push","type":"string"}`,
 	},
 	{
 		Path: "messages.webpush.subscriber", Env: "APP_MESSAGES_WEBPUSH_SUBSCRIBER", Flag: "messages-webpush-subscriber",
-		Type: "string", Desc: "VAPID contact URI (mailto: or https:)", Quote: true, Required: true,
-		Set:    func(v *values, raw string) error { return engine.ParseString(raw, &v.MessagesWebPushSubscriber) },
-		IsSet:  func(v *values) bool { return v.MessagesWebPushSubscriber != "" },
-		Show:   func(v *values) any { return v.MessagesWebPushSubscriber },
-		Kind:   "string",
-		Schema: `{"description":"VAPID contact URI (mailto: or https:)","type":"string"}`,
+		Type: "string", Desc: "VAPID contact URI (mailto: or https:); required by the command that sends push", DefaultText: "", Quote: true,
+		Set:     func(v *values, raw string) error { return engine.ParseString(raw, &v.MessagesWebPushSubscriber) },
+		IsSet:   func(v *values) bool { return v.MessagesWebPushSubscriber != "" },
+		Show:    func(v *values) any { return v.MessagesWebPushSubscriber },
+		Kind:    "string",
+		Schema:  `{"description":"VAPID contact URI (mailto: or https:); required by the command that sends push","type":"string"}`,
+		Default: func(v *values) { v.MessagesWebPushSubscriber = "" },
 	},
 }
 
@@ -477,17 +479,17 @@ type MessagesWebPush interface {
 
 type messagesWebPushGroup struct{ r *root }
 
-// MessagesWebPushVAPIDPublicKey returns messages.webpush.vapid_public_key: VAPID P-256 public key, base64url-encoded
+// MessagesWebPushVAPIDPublicKey returns messages.webpush.vapid_public_key: VAPID P-256 public key, base64url-encoded; required by the command that sends push
 func (g *messagesWebPushGroup) MessagesWebPushVAPIDPublicKey() string {
 	return g.r.cur.Load().MessagesWebPushVAPIDPublicKey
 }
 
-// MessagesWebPushVAPIDPrivateKey returns messages.webpush.vapid_private_key: VAPID P-256 private key, base64url-encoded
+// MessagesWebPushVAPIDPrivateKey returns messages.webpush.vapid_private_key: VAPID P-256 private key, base64url-encoded; required by the command that sends push
 func (g *messagesWebPushGroup) MessagesWebPushVAPIDPrivateKey() cfgx.Secret {
 	return g.r.cur.Load().MessagesWebPushVAPIDPrivateKey
 }
 
-// MessagesWebPushSubscriber returns messages.webpush.subscriber: VAPID contact URI (mailto: or https:)
+// MessagesWebPushSubscriber returns messages.webpush.subscriber: VAPID contact URI (mailto: or https:); required by the command that sends push
 func (g *messagesWebPushGroup) MessagesWebPushSubscriber() string {
 	return g.r.cur.Load().MessagesWebPushSubscriber
 }

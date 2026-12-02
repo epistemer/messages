@@ -5,6 +5,30 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [v0.4.0] - 2026-12-02
+
+Amendment A6 ([ADR 0007](docs/adr/0007-retry-age-subject-optional-push.md)),
+from Confab F58, F60 and F77. `messagesschema/v0.3.0`, `webpush/v0.2.0` and
+`authmessages/v0.2.0` are tagged with it.
+
+### Added
+- `Message.WithSubject(id)`, `MaxSubject`, `ErrInvalidSubject`,
+  `Record.Subject` and `Event.Subject`: an opaque tag of whom a message is
+  about, stored in the record and copied to every event. authmessages sets it
+  to the user id.
+
+### Changed
+- `retry.max_age` bounds retries and counts from the first attempt. It never
+  fails a message nobody has tried, so an outage longer than the age no longer
+  fails what fell due meanwhile. A body written before A6 with attempts keeps
+  counting from its first due time. The outbox layout is still 1; there is
+  no downgrade to v0.3.x with queued messages that carry a tag or have been
+  tried (v0.3.0 rewrites them without the new fields): copy `messages.db`
+  first.
+- `messagesschema.WebPush()`'s keys are no longer required, so a command that
+  doesn't send push loads without them. `webpush.New` refuses an empty key or
+  subscriber, naming it.
+
 ## [v0.3.0] - 2026-11-29
 
 The outbox stores protobuf records, as epistemer's rule for binary

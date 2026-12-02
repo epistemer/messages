@@ -195,9 +195,6 @@ func TestConstraintsAndRequired(t *testing.T) {
 	for _, missing := range []string{
 		"APP_MESSAGES_EMAIL_TRANSPORT",
 		"APP_MESSAGES_EMAIL_FROM_ADDRESS",
-		"APP_MESSAGES_WEBPUSH_VAPID_PUBLIC_KEY",
-		"APP_MESSAGES_WEBPUSH_VAPID_PRIVATE_KEY",
-		"APP_MESSAGES_WEBPUSH_SUBSCRIBER",
 	} {
 		e := baseEnv(t)
 		delete(e, missing)
@@ -208,5 +205,26 @@ func TestConstraintsAndRequired(t *testing.T) {
 		if err == nil {
 			t.Errorf("a config without %s was accepted", missing)
 		}
+	}
+}
+
+// A6 (Confab F77): the Web Push keys aren't required, so a command that
+// doesn't send push loads without them; webpush.New is what refuses them.
+func TestWebPushKeysAreOptional(t *testing.T) {
+	e := baseEnv(t)
+	for _, k := range []string{
+		"APP_MESSAGES_WEBPUSH_VAPID_PUBLIC_KEY",
+		"APP_MESSAGES_WEBPUSH_VAPID_PRIVATE_KEY",
+		"APP_MESSAGES_WEBPUSH_SUBSCRIBER",
+	} {
+		delete(e, k)
+	}
+	s, err := LoadServe(context.Background(), cfgx.WithEnv(e))
+	if err != nil {
+		t.Fatalf("a config without the Web Push keys was refused: %v", err)
+	}
+	defer s.Close()
+	if s.MessagesWebPushVAPIDPublicKey() != "" || s.MessagesWebPushVAPIDPrivateKey().Reveal() != "" || s.MessagesWebPushSubscriber() != "" {
+		t.Errorf("unset Web Push keys aren't empty: %q %q", s.MessagesWebPushVAPIDPublicKey(), s.MessagesWebPushSubscriber())
 	}
 }

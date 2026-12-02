@@ -721,3 +721,42 @@ func TestNewValidationErrorsNeverLeakPrivateKey(t *testing.T) {
 		})
 	}
 }
+
+// A6 (Confab F77): the schema leaves the keys optional, so New is where a
+// deployment that sends push learns which ones it lacks.
+func TestNewRefusesMissingKeysByName(t *testing.T) {
+	cases := map[string]struct {
+		cfg  testConfig
+		want []string
+	}{
+		"none":             {testConfig{}, []string{"vapid_public_key", "vapid_private_key", "subscriber"}},
+		"only subscriber":  {testConfig{sub: "mailto:ops@example.org"}, []string{"vapid_public_key", "vapid_private_key"}},
+		"blank key":        {testConfig{pub: "  ", priv: cfgx.Secret{}, sub: "mailto:ops@example.org"}, []string{"vapid_public_key", "vapid_private_key"}},
+		"blank subscriber": {testConfig{pub: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", priv: cfgx.NewSecret("  "), sub: "   "}, []string{"vapid_private_key", "subscriber"}},
+	}
+	for name, c := range cases {
+		_, err := New(c.cfg)
+		if err == nil {
+			t.Errorf("%s: New accepted an unconfigured Web Push", name)
+			continue
+		}
+		if !strings.Contains(err.Error(), "not configured") {
+			t.Errorf("%s: error %q doesn't say it isn't configured", name, err)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(err.Error(), "messages.webpush."+w) {
+				t.Errorf("%s: error %q doesn't name %s", name, err, w)
+			}
+		}
+		// A key that is set isn't named.
+		for _, w := range []string{"vapid_public_key", "vapid_private_key", "subscriber"} {
+			named := false
+			for _, x := range c.want {
+				named = named || x == w
+			}
+			if !named && strings.Contains(err.Error(), "messages.webpush."+w) {
+				t.Errorf("%s: error %q names %s, which is set", name, err, w)
+			}
+		}
+	}
+}

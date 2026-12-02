@@ -21,8 +21,9 @@ file (`go.etcd.io/bbolt` v1.5.0) and an in-process delivery loop:
   the incremented `Attempts` count, bounding crash loops and concurrent
   workers.
 - Temporary errors retry with exponential backoff and jitter (honouring
-  `RetryAfter`) until `retry.attempts`, `retry.max_age` (measured from
-  `max(Send, NotBefore)`), or `NotAfter`.
+  `RetryAfter`) until `retry.attempts`, `retry.max_age` (counted from the first
+  attempt, and never applied to an untried message: A6, ADR 0007, which replaced the
+  origin `max(Send, NotBefore)`), or `NotAfter`.
 - Once a message reaches a terminal state (`Sent`, `Failed`, `Expired`,
   `Cancelled`), its body is deleted from the outbox while a small `Record`
   (without body or recipient address) stays until `retention` pruning.

@@ -189,6 +189,7 @@ type Message struct {
 	secret    bool
 	notBefore time.Time
 	notAfter  time.Time
+	subject   string
 	render    func(ctx context.Context, ch Channel) (subject, text, html string, data map[string]string, err error)
 }
 
@@ -204,6 +205,20 @@ func (m Message) NotAfter(t time.Time) Message {
 	return m
 }
 
+// MaxSubject is the longest Message.WithSubject tag Send accepts, in bytes.
+const MaxSubject = 128
+
+// WithSubject returns a copy of m tagged with an opaque identifier of whom or
+// what the message is about, such as a user id. Send stores it in the Record
+// and copies it to every Event of the message, so an activity page can say
+// "sent, to u-ada" without the address, which Events leave out on purpose.
+// It isn't the mail's subject line. A tag longer than MaxSubject bytes, or
+// one that isn't printable UTF-8, makes Send fail with ErrInvalidSubject.
+func (m Message) WithSubject(id string) Message {
+	m.subject = id
+	return m
+}
+
 // Unexported accessors on Message for Send (M2).
 
 func (m Message) kindKey() string               { return m.key }
@@ -212,6 +227,7 @@ func (m Message) allowedChannels() Channel      { return m.channels }
 func (m Message) isSecret() bool                { return m.secret }
 func (m Message) scheduledNotBefore() time.Time { return m.notBefore }
 func (m Message) scheduledNotAfter() time.Time  { return m.notAfter }
+func (m Message) subjectTag() string            { return m.subject }
 func (m Message) renderParts(ctx context.Context, ch Channel) (subject, text, html string, data map[string]string, err error) {
 	if m.render == nil {
 		return "", "", "", nil, nil
@@ -240,6 +256,7 @@ type Record struct {
 	Attempts int       // Number of delivery attempts started so far.
 	Created  time.Time // Clock time when Send accepted the message.
 	Updated  time.Time // Clock time of the most recent claim or state transition.
+	Subject  string    // The sender's opaque tag from Message.WithSubject (who the message is about), or "". Not the mail subject line.
 }
 
 // Transport delivers a single rendered Envelope on its channel.
@@ -377,6 +394,7 @@ var (
 	ErrControlChar       = errors.Key("errors.messages.control_char", "message header contains a control character", errors.Invalid)
 	ErrMissingDeadline   = errors.Key("errors.messages.missing_deadline", "secret message requires an expiry time", errors.Invalid)
 	ErrInvalidWindow     = errors.Key("errors.messages.invalid_window", "message delivery window is not valid", errors.Invalid)
+	ErrInvalidSubject    = errors.Key("errors.messages.invalid_subject", "message subject tag is not valid", errors.Invalid)
 	ErrTooLarge          = errors.Key("errors.messages.too_large", "message exceeds the maximum size", errors.Invalid)
 	ErrRender            = errors.Key("errors.messages.render_failed", "message could not be rendered", errors.Internal)
 	ErrDuplicateKind     = errors.Key("errors.messages.duplicate_kind", "message kind key is already registered", errors.Conflict)

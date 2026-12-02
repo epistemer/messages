@@ -93,10 +93,15 @@ func DirAt(path string) *dsl.GroupDef {
 }
 
 // WebPush returns the "webpush" subgroup (GoName "WebPush", nested under "messages") for messages/webpush.Config.
+//
+// Its keys aren't Required (A6, Confab F77): every command that uses the
+// messages group would otherwise need the VAPID pair, though only the one
+// that sends push does. webpush.New refuses an empty key, so a deployment
+// that sends push fails when it starts, naming the keys to set.
 func WebPush() *dsl.GroupDef {
 	return dsl.Group("webpush", "Web Push VAPID delivery",
-		dsl.String("vapid_public_key", "VAPID P-256 public key, base64url-encoded").GoName("VAPIDPublicKey").Required(),
-		dsl.Secret("vapid_private_key", "VAPID P-256 private key, base64url-encoded").GoName("VAPIDPrivateKey").Required(),
-		dsl.String("subscriber", "VAPID contact URI (mailto: or https:)").Required(),
+		dsl.String("vapid_public_key", "VAPID P-256 public key, base64url-encoded; required by the command that sends push").GoName("VAPIDPublicKey").Default(""),
+		dsl.Secret("vapid_private_key", "VAPID P-256 private key, base64url-encoded; required by the command that sends push").GoName("VAPIDPrivateKey"),
+		dsl.String("subscriber", "VAPID contact URI (mailto: or https:); required by the command that sends push").Default(""),
 	).GoName("WebPush")
 }

@@ -29,6 +29,9 @@ type storedBody struct {
 	NextDueAt    time.Time
 	NotAfter     time.Time
 	ClaimedUntil time.Time
+	// FirstAttemptAt is when the first attempt was claimed: the origin of
+	// retry.max_age (A6). Zero until then, and for a body written before A6.
+	FirstAttemptAt time.Time
 }
 
 var marshal = proto.MarshalOptions{Deterministic: true}
@@ -42,6 +45,7 @@ func encodeRecord(r Record) ([]byte, error) {
 		Attempts: int64(r.Attempts),
 		Created:  timestamp(r.Created),
 		Updated:  timestamp(r.Updated),
+		Subject:  r.Subject,
 	})
 }
 
@@ -61,9 +65,13 @@ func decodeRecord(key, raw []byte) (Record, error) {
 		Attempts: int(pb.GetAttempts()),
 		Created:  fromTimestamp(pb.GetCreated()),
 		Updated:  fromTimestamp(pb.GetUpdated()),
+		Subject:  pb.GetSubject(),
 	}
 	if err := r.fits(key); err != nil {
 		return Record{}, err
+	}
+	if err := checkSubject(r.Subject); err != nil {
+		return Record{}, fmt.Errorf("messages: outbox record %s has an invalid subject tag", key)
 	}
 	return r, nil
 }
@@ -110,11 +118,12 @@ func encodeBody(b storedBody) ([]byte, error) {
 		env.Data = &storepb.StringMap{Entries: e.Data}
 	}
 	return marshal.Marshal(&storepb.Body{
-		Envelope:     env,
-		FirstDueAt:   timestamp(b.FirstDueAt),
-		NextDueAt:    timestamp(b.NextDueAt),
-		NotAfter:     timestamp(b.NotAfter),
-		ClaimedUntil: timestamp(b.ClaimedUntil),
+		Envelope:       env,
+		FirstDueAt:     timestamp(b.FirstDueAt),
+		NextDueAt:      timestamp(b.NextDueAt),
+		NotAfter:       timestamp(b.NotAfter),
+		ClaimedUntil:   timestamp(b.ClaimedUntil),
+		FirstAttemptAt: timestamp(b.FirstAttemptAt),
 	})
 }
 
@@ -152,12 +161,16 @@ func decodeBody(key, raw []byte) (storedBody, error) {
 			e.Data = map[string]string{}
 		}
 	}
+	if ts := pb.GetFirstAttemptAt(); ts != nil && ts.CheckValid() != nil {
+		return storedBody{}, fmt.Errorf("messages: outbox body %s has an invalid first_attempt_at", key)
+	}
 	b := storedBody{
-		Envelope:     e,
-		FirstDueAt:   fromTimestamp(pb.GetFirstDueAt()),
-		NextDueAt:    fromTimestamp(pb.GetNextDueAt()),
-		NotAfter:     fromTimestamp(pb.GetNotAfter()),
-		ClaimedUntil: fromTimestamp(pb.GetClaimedUntil()),
+		Envelope:       e,
+		FirstDueAt:     fromTimestamp(pb.GetFirstDueAt()),
+		NextDueAt:      fromTimestamp(pb.GetNextDueAt()),
+		NotAfter:       fromTimestamp(pb.GetNotAfter()),
+		ClaimedUntil:   fromTimestamp(pb.GetClaimedUntil()),
+		FirstAttemptAt: fromTimestamp(pb.GetFirstAttemptAt()),
 	}
 	if err := b.fits(key); err != nil {
 		return storedBody{}, err

@@ -62,3 +62,12 @@
   - Next: tag v0.3.0 and move Confab onto it. cfgx's store also writes JSON; that goes on the board as a follow-up for cfgx.
 
 - v0.3.0 released 2026-11-29 (root module only; `webpush/v0.1.0`, `messagesschema/v0.2.0` and `authmessages/v0.1.0` work with it unchanged): P1, the outbox's protobuf records. Confab runs on it (epistemer/example#9). Its first start upgrades a v0.2 `messages.db` in place, checked end to end through Confab's `openMessages`. proxy.golang.org cached a failed fetch of the new tag for about 30 minutes; it serves v0.3.0 since.
+
+## 2026-12-02
+
+- Amendment A6 ([ADR 0007](adr/0007-retry-age-subject-optional-push.md)), from epistemer's answers to Confab F58, F60 and F77 (neozp D13–D14):
+  - `Message.WithSubject`, with `Record.Subject` and `Event.Subject` (F58); authmessages sets it to the user id.
+  - `retry.max_age` counts from the first attempt and never fails an untried message (F60). A message that fell due during an outage is now delivered when the loop returns.
+  - The Web Push keys are optional in `messagesschema`, and `webpush.New` refuses a missing one by name (F77).
+  - Not here: F42 waits for genx (module-shipped producers), and F64 (`Once`) is left to jobs.
+- Waiting on you: nothing.

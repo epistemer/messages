@@ -41,6 +41,7 @@ type Event struct {
 	Channel Channel   // Delivery channel.
 	State   State     // Sent, Failed, Expired, Cancelled, or Lost.
 	Address string    // Full recipient address ONLY when Reason == ReasonUndeliverable; otherwise "".
+	Subject string    // The message's WithSubject tag, or "".
 	Reason  string    // Fixed reason token (ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit, ReasonCorrupt, or ""); never raw transport error text.
 }
 
@@ -128,6 +129,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				At:      now,
 				ID:      bestSecret.Record.ID,
 				Kind:    bestSecret.Record.Kind,
+				Subject: bestSecret.Record.Subject,
 				Channel: ch,
 				State:   Expired,
 			}
@@ -135,7 +137,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 			m.logMessage(slog.LevelWarn, "messages: message expired", ev.ID, ev.Kind, ch, addr)
 			return nil, ev, nil
 		}
-		if m.pastLimits(bestSecret.Record.Attempts, bestSecret.Body.FirstDueAt, now) {
+		if m.pastLimits(bestSecret.Record.Attempts, bestSecret.Body.ageOrigin(), now) {
 			bestSecret.InFlight = false
 			bestSecret.ClaimedUntil = time.Time{}
 			bestSecret.Record.State = Failed
@@ -145,6 +147,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				At:      now,
 				ID:      bestSecret.Record.ID,
 				Kind:    bestSecret.Record.Kind,
+				Subject: bestSecret.Record.Subject,
 				Channel: ch,
 				State:   Failed,
 				Reason:  ReasonRetryLimit,
@@ -157,6 +160,9 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 		// Claim and increment attempt count before Deliver.
 		bestSecret.InFlight = true
 		bestSecret.ClaimedUntil = now.Add(attemptTimeout)
+		if bestSecret.Record.Attempts == 0 {
+			bestSecret.Body.FirstAttemptAt = now
+		}
 		bestSecret.Record.Attempts++
 		bestSecret.Record.Updated = now
 		env := bestSecret.Body.Envelope
@@ -252,6 +258,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				At:      now,
 				ID:      corruptID,
 				Kind:    rec.Kind,
+				Subject: rec.Subject,
 				Channel: rec.Channel,
 				State:   Failed,
 				Reason:  ReasonCorrupt,
@@ -279,6 +286,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				At:      now,
 				ID:      bestRec.ID,
 				Kind:    bestRec.Kind,
+				Subject: bestRec.Subject,
 				Channel: ch,
 				State:   Expired,
 			}
@@ -286,7 +294,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 		}
 
 		// Retry limit check before delivery (e.g. after crash used up attempts).
-		if m.pastLimits(bestRec.Attempts, bestBody.FirstDueAt, now) {
+		if m.pastLimits(bestRec.Attempts, bestBody.ageOrigin(), now) {
 			bestRec.State = Failed
 			bestRec.Updated = now
 			if err := putRecord(rb, bestRec); err != nil {
@@ -299,6 +307,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				At:      now,
 				ID:      bestRec.ID,
 				Kind:    bestRec.Kind,
+				Subject: bestRec.Subject,
 				Channel: ch,
 				State:   Failed,
 				Reason:  ReasonRetryLimit,
@@ -307,6 +316,9 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 		}
 
 		// Claim and persist incremented attempt count before Deliver.
+		if bestRec.Attempts == 0 {
+			bestBody.FirstAttemptAt = now
+		}
 		bestRec.Attempts++
 		bestRec.Updated = now
 		bestBody.ClaimedUntil = now.Add(attemptTimeout)
@@ -349,16 +361,31 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 	return task, event, nil
 }
 
-func (m *Messages) pastLimits(attemptsDone int, firstDue, now time.Time) bool {
+// pastLimits reports whether a message that has made attemptsDone attempts
+// may not be tried (again) at the time at. The age limit, retry.max_age,
+// bounds retries only: it counts from the first attempt (ageOrigin) and
+// never applies to a message nobody has tried, however long the loop was
+// stopped (A6, Confab F60). NotAfter is the deadline for a message that is
+// useless late.
+func (m *Messages) pastLimits(attemptsDone int, ageOrigin, at time.Time) bool {
 	maxAttempts := m.cfg.MessagesRetryAttempts()
 	if maxAttempts > 0 && attemptsDone >= maxAttempts {
 		return true
 	}
 	maxAge := m.cfg.MessagesRetryMaxAge()
-	if maxAge > 0 && !now.Before(firstDue.Add(maxAge)) {
+	if maxAge > 0 && attemptsDone > 0 && !at.Before(ageOrigin.Add(maxAge)) {
 		return true
 	}
 	return false
+}
+
+// ageOrigin is when retry.max_age starts counting: the first attempt, or the
+// first due time for a body written before A6 that already has attempts.
+func (b storedBody) ageOrigin() time.Time {
+	if !b.FirstAttemptAt.IsZero() {
+		return b.FirstAttemptAt
+	}
+	return b.FirstDueAt
 }
 
 func (m *Messages) nextBackoff(attempt int, err error) time.Duration {
@@ -404,7 +431,7 @@ func (m *Messages) finishTask(task *claimedTask, deliverErr error) (*Event, erro
 		nextDue = now.Add(backoff)
 		if !task.body.NotAfter.IsZero() && !task.body.NotAfter.After(now) {
 			terminalState = Expired
-		} else if m.pastLimits(task.rec.Attempts, task.body.FirstDueAt, nextDue) {
+		} else if m.pastLimits(task.rec.Attempts, task.body.ageOrigin(), nextDue) {
 			terminalState = Failed
 			reason = ReasonRetryLimit
 		}
@@ -488,6 +515,7 @@ func (m *Messages) finishTask(task *claimedTask, deliverErr error) (*Event, erro
 		At:      now,
 		ID:      task.rec.ID,
 		Kind:    task.rec.Kind,
+		Subject: task.rec.Subject,
 		Channel: task.rec.Channel,
 		State:   terminalState,
 		Reason:  reason,
@@ -642,6 +670,7 @@ func (m *Messages) Run(ctx context.Context) error {
 				At:      now,
 				ID:      item.Record.ID,
 				Kind:    item.Record.Kind,
+				Subject: item.Record.Subject,
 				Channel: item.Record.Channel,
 				State:   Lost,
 			})

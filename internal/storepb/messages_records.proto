@@ -34,6 +34,10 @@ message Record {
   int64 attempts = 5;
   google.protobuf.Timestamp created = 6;
   google.protobuf.Timestamp updated = 7;
+  // The sender's opaque tag (messages.Message.WithSubject): who the message
+  // is about. Empty when none. Added in layout 1 by messages A6; a record
+  // written before it reads as an empty one.
+  string subject = 8;
 }
 
 // Body is the value of bodies/<id>. It exists while the message is queued.
@@ -43,6 +47,10 @@ message Body {
   google.protobuf.Timestamp next_due_at = 3;
   google.protobuf.Timestamp not_after = 4; // unset: no deadline
   google.protobuf.Timestamp claimed_until = 5; // unset: not claimed
+  // When the first attempt was claimed (messages A6): the origin of
+  // retry.max_age. Unset until then, and in a body a layout-1 build before
+  // A6 wrote; the limit then falls back to first_due_at.
+  google.protobuf.Timestamp first_attempt_at = 6;
 }
 
 // Envelope is messages.Envelope as Send rendered it.

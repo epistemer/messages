@@ -218,6 +218,10 @@ sender, err := authmessages.New(m, authmessages.Links{
   are `Secret: false`.
 - `Links.Recovery` or `Links.Invitation` may be `nil` until the app offers that
   flow; sending that kind then returns `authmessages.ErrMissingLinkBuilder`.
+- The page a recovery or invitation link opens only renders a POST form
+  holding the token; the app calls auth's `Follow` or `Accept` in the POST,
+  never on the GET (neozp D9/D10). An unsubscribe, once designed, is RFC 8058's
+  one-click `List-Unsubscribe-Post`, never a GET link that unsubscribes.
 
 ## Pitfalls
 
@@ -260,3 +264,19 @@ it. For the full contract, name `/home/epistemer/messages/docs/interface.md`.
 
 Claude owns the repo until v1.0.0. When the public API changes, update this
 file in the same session and bump the version line.
+
+## A6 (v0.4.0): subject tag, retry age, optional push keys
+
+- `msg.WithSubject(userID)` tags a message with an opaque id (at most 128
+  bytes of printable UTF-8, else `ErrInvalidSubject`). `Record.Subject` and
+  every `Event.Subject` carry it, so an activity page can say whom a message
+  was for without the address. authmessages sets it to the `auth.Message`'s
+  user. It isn't the mail's subject line.
+- `retry.max_age` bounds retries and counts from the first attempt. A message
+  that fell due while the loop wasn't running is delivered when it returns;
+  only a message that was tried and kept failing is stopped by the age.
+  `NotAfter` is still the deadline for a message useless late.
+- `messagesschema.WebPush()`'s keys aren't required: commands that don't
+  send push load without them, and `webpush.New` fails at start naming the
+  missing keys. There is no `messages.Once` yet (left to jobs), and
+  authmessages' keys have no labels file (waiting for genx).

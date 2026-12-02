@@ -33,3 +33,4 @@ start as soon as M1 has merged the shared types.
 | ✓ | Item | Done when |
 |---|---|---|
 | ☑ | P1 the outbox stores protobuf records, as epistemer's rule for binary serialization asks (ADR 0006, amendment A5): `messages_records.proto`, `protoc` with a pinned `protoc-gen-go`, the generated code committed and checked in CI, a layout version, and a v0.2 JSON outbox upgraded in place | CI green; v0.3.0 tagged; Confab on it (2026-11-29) |
+| ☑ | P2 amendment A6: `WithSubject` (F58), `retry.max_age` from the first attempt (F60), optional Web Push keys (F77) (ADR 0007) | CI green; v0.4.0, `messagesschema/v0.3.0`, `webpush/v0.2.0` and `authmessages/v0.2.0` tagged (2026-12-02) |
