@@ -193,6 +193,16 @@ func (m Message) NotBefore(t time.Time) Message
 
 // NotAfter returns a copy of m that expires and will not be delivered at or after t.
 func (m Message) NotAfter(t time.Time) Message
+
+// WithSubject returns a copy of m tagged with an opaque identifier of whom or what the message is about, such as
+// a user id (A6, Confab F58). Send stores it in the Record and copies it to every Event of the message; the address
+// stays out of Events. It isn't the mail's subject line. Send fails with ErrInvalidSubject for a tag longer than
+// MaxSubject (128) bytes or one that isn't printable UTF-8.
+func (m Message) WithSubject(id string) Message
+
+const MaxSubject = 128
+
+var ErrInvalidSubject error // errors.Key "errors.messages.invalid_subject", errors.Invalid
 ```
 
 ### Channel rendering rules at `Send` (§4, ADR 0004 F5, ADR 0005)
@@ -291,6 +301,7 @@ type Record struct {
 	Attempts int       // Number of delivery attempts started so far.
 	Created  time.Time // Clock time when Send accepted the message.
 	Updated  time.Time // Clock time of the most recent claim or state transition.
+	Subject  string    // The sender's opaque tag from Message.WithSubject (who the message is about), or "". Not the mail subject line (A6).
 }
 ```
 
@@ -479,6 +490,7 @@ type Event struct {
 	Channel Channel   // Delivery channel.
 	State   State     // Sent, Failed, Expired, Cancelled, or Lost.
 	Address string    // Full recipient address ONLY when Reason == ReasonUndeliverable; otherwise "".
+	Subject string    // The message's WithSubject tag, or "" (A6; "" too for a record too damaged to decode).
 	Reason  string    // Fixed reason token (ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit, ReasonCorrupt, or ""); never raw transport error text.
 }
 
@@ -646,9 +658,9 @@ func WebPush() *dsl.GroupDef
 | | `tls` | `Enum(TLSStartTLS, TLSImplicit, TLSNone)` (`GoName("TLS")`) | `TLSStartTLS` | `MessagesSMTPTLS() smtp.TLSMode` |
 | | `timeout` | `Duration`, `Min(time.Second)` | `10s` | `MessagesSMTPTimeout() time.Duration` |
 | `messages.dir` (`Dir`) | `path` | `Path` | `""` | `MessagesDirPath() string` |
-| `messages.webpush` (`WebPush`) | `vapid_public_key` | `String`, `Required()` (`GoName("VAPIDPublicKey")`) | none | `MessagesWebPushVAPIDPublicKey() string` |
-| | `vapid_private_key` | `Secret`, `Required()` (`GoName("VAPIDPrivateKey")`) | none | `MessagesWebPushVAPIDPrivateKey() cfgx.Secret` |
-| | `subscriber` | `String`, `Required()` | none | `MessagesWebPushSubscriber() string` |
+| `messages.webpush` (`WebPush`) | `vapid_public_key` | `String` (`GoName("VAPIDPublicKey")`), not required since A6 | `""` | `MessagesWebPushVAPIDPublicKey() string` |
+| | `vapid_private_key` | `Secret` (`GoName("VAPIDPrivateKey")`), not required since A6 | none | `MessagesWebPushVAPIDPrivateKey() cfgx.Secret` |
+| | `subscriber` | `String`, not required since A6 | `""` | `MessagesWebPushSubscriber() string` |
 
 ## 9. `messages/authmessages` — `auth.Sender` implementation
 
@@ -793,3 +805,4 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 | 2026-11-29 | **A3**: `Compact`'s doc comment names `dst *bbolt.DB`, as its signature does (not `dstPath`). |
 | 2026-11-29 | **A4** (epistemer, defaults taken, from Confab F38–F41, v0.2.0): (1) `messages.New` accepts a nil translator and renders the keys' English defaults; (2) `messages.OutboxConfig` (`MessagesOutbox() string`) and `messages.OpenOutbox(cfg) (*bbolt.DB, error)`; (3) `messagesschema` gains the `messages.outbox` path key (default `messages.db`), `messagesschema.Defaults{Transport, FromAddress, FromName, Outbox}`, `messagesschema.GroupWith(Defaults, members...)` and `messagesschema.DirAt(path)`, with `Group` unchanged; a non-zero `Transport` or `FromAddress` makes that key optional; (4) `from.name` stays `Mutable`, and the guide documents what that costs a one-shot command. Additive: no existing signature changes. |
 | 2026-11-29 | **A5** (Claude, a clarification; no exported name or signature changes; ADR 0006, v0.3.0): the outbox stores its records and bodies as protobuf (`messages.store.v1`) with a layout version in `meta/version`, as epistemer's rule for binary serialization asks; it stored JSON before. `New` upgrades an outbox that v0.1 or v0.2 wrote in place, in its one transaction, so queued messages keep their attempts, lease, backoff and schedule; it fails, changing nothing, on a value it can't read or a layout a newer version wrote. A stored value that decodes but doesn't fit its key is corrupt (`ReasonCorrupt`, §5.3), as an undecodable one was. Times read back from the outbox are in UTC. |
+| 2026-12-02 | **A6** (epistemer, neozp D13–D14, from Confab F58, F60 and F77; ADR 0007; v0.4.0, `messagesschema/v0.3.0`, `webpush/v0.2.0`, `authmessages/v0.2.0`): (1) `Message.WithSubject(id)`, `MaxSubject`, `ErrInvalidSubject`, `Record.Subject` and `Event.Subject`: an opaque tag the sender sets, stored in the record and copied to every Event; `authmessages` sets it to the user id (F58). (2) **`retry.max_age` bounds retries, counted from the first attempt, and never applies to a message nobody has tried** (F60): an outage longer than the age no longer fails what fell due meanwhile, untried; it replaces the rule that measured the age from `max(Send, NotBefore)` (ADR 0003, §6), a stored body without a first-attempt time (written before A6) that already has attempts keeps counting from its first due time. `NotAfter` stays the deadline for a message useless late. (3) The `messages.webpush` keys are no longer `Required()` in `messagesschema`, and `webpush.New` refuses an empty key or subscriber, naming it, so a deployment that sends push fails when it starts (F77). The outbox layout stays 1: `subject` and `first_attempt_at` are new optional protobuf fields, read as empty from an outbox written before. F42 (labels for authmessages' keys) waits for genx, and F64 (`Once`) is left to jobs. |
