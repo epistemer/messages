@@ -5,6 +5,18 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [v0.5.0] - 2026-12-05
+
+Amendment A7, from Confab F81 (neozp D16). Only `messages/dir` changes; the
+nested modules are untouched.
+
+### Added
+- `messages/dir` writes a decoded `<id>.txt` beside each Email's `<id>.eml`: a
+  short header (`To`, `Subject`, `Kind`, `Id`), a blank line, and the text
+  exactly as sent. In the `.eml` a link is quoted-printable (`?token=3D...`,
+  soft line breaks), so a token copied from the raw file is invalid; copy it
+  from the `.txt`. The `.eml` is unchanged.
+
 ## [v0.4.0] - 2026-12-02
 
 Amendment A6 ([ADR 0007](docs/adr/0007-retry-age-subject-optional-push.md)),

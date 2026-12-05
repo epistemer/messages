@@ -96,7 +96,7 @@ env := messagestest.AssertSent(t, out, OrderShipped.Key(), "sara@confab.example"
 |---|---|---|
 | `github.com/epistemer/messages` | `messages` | Message model (`Declare`, `Spec`, `Kind`, `Message`), localized rendering, `bbolt` outbox, delivery loop (`New`, `Send`, `Each`, `Run`, `Flush`, `Cancel`, `Record`, `Compact`), error markers (`Permanent`, `Undeliverable`, `RetryAfter`), and `EmailLayout` |
 | | `messages/smtp` | Email transport over standard library `net/smtp` and `mime/multipart` (STARTTLS, implicit TLS, or loopback-only `none`) |
-| | `messages/dir` | Development file transport writing `<id>.eml`, `<id>.txt`, and `<id>.json` atomically with mode `0600` |
+| | `messages/dir` | Development file transport writing `<id>.eml` (plus a decoded `<id>.txt` to copy links from), `<id>.txt` (SMS), and `<id>.json` atomically with mode `0600` |
 | | `messages/wire` | Helper `wire.NewEmailTransport` that constructs `messages/smtp` or `messages/dir` from `messages.email.transport` |
 | | `messages/messagestest` | In-memory recording `Outbox`, `Flush`, `AssertSent`, and deterministic `Clock` for tests |
 | `github.com/epistemer/messages/webpush` | `webpush` | Nested module implementing Web Push delivery (RFC 8030, RFC 8291 `aes128gcm` payload encryption, and RFC 8292 VAPID ES256 authentication) |

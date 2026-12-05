@@ -72,3 +72,10 @@
   - Not here: F42 waits for genx (module-shipped producers), and F64 (`Once`) is left to jobs.
 - Waiting on you: nothing.
 - v0.4.0 released 2026-12-02 with `webpush/v0.2.0`, `messagesschema/v0.3.0` and `authmessages/v0.2.0` (the nested modules require the new root and were tagged after it): A6 and ADR 0007. Review [0003](reviews/0003-a6.md) (Gemini 4 Carbon (High)): five fixes, two answered in ADR 0007. Confab moves onto it next (neozp board: F58, F60, F77 done).
+
+## 2026-12-05
+
+- epistemer answered the Confab fork's Decision on the dev mail files: `messages/dir` also writes a decoded `<id>.txt` for an Email (neozp D16). Amendment A7, v0.5.0; only the root changes, the nested modules stay at their tags.
+  - The cause was in Confab's hand test, not in a flow: a token copied from the raw `.eml` carries `3D` and soft line breaks. A test pins that the `.eml` does not hold the link intact, so the day the encoding changes the test says the `.txt` is no longer needed.
+  - The `.txt` is written from the envelope's own text after the `.eml`; a crash between the two re-delivers and rewrites both.
+  - Waiting on you: nothing.
