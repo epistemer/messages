@@ -154,7 +154,10 @@ m, err := messages.New(outboxDB, cfg, tr,
 - **`messages/dir`**: development transport writing `<id>.eml` (`Email`),
   `<id>.txt` (`SMS`), or `<id>.json` (`Push`) atomically with mode `0600` in a
   `0700` directory, logging a startup warning that files may contain secret
-  codes.
+  codes. An `Email` also gets a decoded `<id>.txt` (a short header, then the
+  text exactly as sent): copy a mailed link from that file, never from the
+  `.eml`, whose quoted-printable encoding cuts and rewrites a link
+  (`?token=3D...`) and makes its token invalid (A7).
 - **`messages/webpush`**: nested module implementing RFC 8030 / 8291 (`aes128gcm`) /
   8292 (VAPID ES256). `Recipient.Address` is the W3C `webpush.Subscription`
   JSON (`endpoint`, `keys.p256dh`, `keys.auth`). Maps HTTP 404/410 to
