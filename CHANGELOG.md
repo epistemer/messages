@@ -5,6 +5,19 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [inbox/v0.1.0] - unreleased
+
+Amendment A8 ([ADR 0008](docs/adr/0008-inbox.md)), from epistemer/neozp#27.
+A new nested module; the root and the other nested modules are unchanged.
+
+### Added
+- `github.com/epistemer/messages/inbox`: an in-app inbox in the app's
+  PostgreSQL. `Declare`/`Spec`/`Kind.With`, `Box.Put` in the caller's
+  transaction, `List` (newest first, rendered in the lister's language),
+  `Unread`, `MarkRead`, `MarkAllRead`, `Erase`, and `Relay`, which hands a
+  kind's other channels (`Also`, `Channels`) to the app after commit, at least
+  once. `Schema` is the table for the app's migrations.
+
 ## [v0.5.0] - 2026-12-05
 
 Amendment A7, from Confab F81 (neozp D16). Only `messages/dir` changes; the

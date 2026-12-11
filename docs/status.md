@@ -79,3 +79,13 @@
   - The cause was in Confab's hand test, not in a flow: a token copied from the raw `.eml` carries `3D` and soft line breaks. A test pins that the `.eml` does not hold the link intact, so the day the encoding changes the test says the `.txt` is no longer needed.
   - The `.txt` is written from the envelope's own text after the `.eml`; a crash between the two re-delivers and rewrites both.
   - Waiting on you: nothing.
+
+## 2026-12-11
+
+- Amendment A8 ([ADR 0008](adr/0008-inbox.md)), for epistemer/neozp#27 (ZaynPay FN-19): a nested module, `messages/inbox`, keeps notices in the app's PostgreSQL.
+  - Additive, so the package's call under neozp D19; epistemer can overturn any part.
+  - A notice is put in the event's transaction and stored as kind and data, then rendered when listed, in the lister's language.
+  - `Relay` sends a kind's other channels after commit through `messages.Send`, at least once, a failed channel kept for the next call.
+  - Each rule's test was checked by breaking the code that keeps it: without `skip locked` two relays hand a channel over twice; without `coalesce` a second mark moves the read time; without the receiver in `MarkRead` one receiver marks another's; without clearing a channel it is sent again.
+  - Requires the released `messages v0.5.0`, so no replace. Next: tag `inbox/v0.1.0` (a tag push, from epistemer's local session), then ZaynPay moves its support inbox onto it.
+- Review: no cross-family review yet; Gemini (agy) can't be reached from this cloud session.
