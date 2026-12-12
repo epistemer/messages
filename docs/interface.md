@@ -23,6 +23,7 @@
 | `github.com/epistemer/messages/messagesschema` | `messagesschema` | `cfgx/dsl` schema fragments for `messages`, `messages.email`, `messages.smtp`, `messages.dir`, and `messages.webpush` (§8) | `cfgx/dsl` |
 | `github.com/epistemer/messages/webpush` | `webpush` | Web Push transport over RFC 8030, RFC 8291 (payload encryption), and RFC 8292 (VAPID) (§5.2, §8, ADR 0005) | `cfgx` (for `cfgx.Secret`) |
 | `github.com/epistemer/messages/authmessages` | `authmessages` | `auth.Sender` implementation with default i18n texts and HTML layout for `auth`'s eight message kinds (§9, ADR 0004) | `auth`, `i18n`, `errors` |
+| `github.com/epistemer/messages/inbox` | `inbox` | In-app inbox in the app's PostgreSQL: notices put in the event's transaction, rendered when listed, read and marked; other channels relayed after commit (§9a, amendment A8, ADR 0008) | `messages`, `pgx/v5` |
 
 ## 2. Guarantees
 
@@ -715,6 +716,72 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 | `auth.MsgFactorAdded` | `"auth.factor_added"` | `false` | `messages.auth.factor_added.subject` | `messages.auth.factor_added.text` |
 | `auth.MsgFactorRemoved` | `"auth.factor_removed"` | `false` | `messages.auth.factor_removed.subject` | `messages.auth.factor_removed.text` |
 
+## 9a. `messages/inbox` — In-app inbox (amendment A8)
+
+Added 2026-12-11 under neozp D19, [ADR 0008](adr/0008-inbox.md).
+
+```go
+package inbox // github.com/epistemer/messages/inbox
+
+var Schema string // the table inbox and its indexes, for one of the app's migrations
+
+type Receiver struct{ Type, ID string } // non-empty, at most 200 bytes, no control character
+
+type Spec[D any] struct {
+	Key      string                                // permanent, unique; Declare panics on a repeat
+	Title    func(ctx context.Context, d D) string // required
+	Text     func(ctx context.Context, d D) string // optional
+	Link     func(ctx context.Context, d D) string // optional
+	Also     func(d D) messages.Message            // optional; with Channels only
+	Channels messages.Channel                      // Email | SMS | Push; with Also only
+}
+
+func Declare[D any](spec Spec[D]) *Kind[D]
+func (k *Kind[D]) Key() string
+func (k *Kind[D]) With(d D) Notice // D is stored as JSON
+
+type Entry struct {
+	ID                int64
+	Kind              string
+	Title, Text, Link string    // rendered with the lister's context
+	At, ReadAt        time.Time // ReadAt is zero while unread
+	Err               error     // ErrUnknownKind or a decoding error; texts empty
+}
+func (e Entry) Read() bool
+
+func New(opts ...Option) *Box
+func WithClock(now func() time.Time) Option
+
+func (b *Box) Put(ctx context.Context, tx pgx.Tx, to Receiver, n Notice) (int64, error)
+func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error)
+func (b *Box) Unread(ctx context.Context, q Querier, to Receiver) (int, error)
+func (b *Box) MarkRead(ctx context.Context, q Querier, to Receiver, id int64) error
+func (b *Box) MarkAllRead(ctx context.Context, q Querier, to Receiver) (int64, error)
+func (b *Box) Erase(ctx context.Context, q Querier, to Receiver) (int64, error)
+
+type Send func(ctx context.Context, to Receiver, ch messages.Channel, m messages.Message) error
+func (b *Box) Relay(ctx context.Context, db Beginner, limit int, send Send) (int, error)
+
+var ErrReceiver, ErrNotice, ErrNotFound, ErrUnknownKind error
+const DefaultLimit, MaxLimit = 50, 500
+```
+
+Rules:
+
+1. `Put` writes in the caller's transaction; a rollback leaves no notice.
+2. `List` returns the receiver's notices newest first, after the id `before`
+   (from the newest when `before <= 0`), at most `limit` (50 for `<= 0`,
+   capped at 500). Each is rendered with `ctx`, so in the lister's language.
+   A notice that can't be rendered carries `Err` and doesn't fail the list.
+3. `MarkRead` keeps the first read time and returns `ErrNotFound` for an id
+   the receiver doesn't hold. `MarkAllRead` and `Erase` return how many rows
+   they changed.
+4. `Relay` hands each committed notice whose kind has `Also` to `send` once
+   per channel left, oldest first, one notice per transaction under
+   `for update skip locked`; a channel is cleared when `send` returns nil. At
+   least once: a channel can be handed over again if the process stops between
+   `send` and the commit. Failed channels stay; their errors are joined.
+
 ## 10. Out of v0.1
 
 - Attachments.
@@ -811,3 +878,4 @@ kinds set `NotAfter(am.Expires)`; notice kinds have `Secret: false` and no
 | 2026-11-29 | **A5** (Claude, a clarification; no exported name or signature changes; ADR 0006, v0.3.0): the outbox stores its records and bodies as protobuf (`messages.store.v1`) with a layout version in `meta/version`, as epistemer's rule for binary serialization asks; it stored JSON before. `New` upgrades an outbox that v0.1 or v0.2 wrote in place, in its one transaction, so queued messages keep their attempts, lease, backoff and schedule; it fails, changing nothing, on a value it can't read or a layout a newer version wrote. A stored value that decodes but doesn't fit its key is corrupt (`ReasonCorrupt`, §5.3), as an undecodable one was. Times read back from the outbox are in UTC. |
 | 2026-12-02 | **A6** (epistemer, neozp D13–D14, from Confab F58, F60 and F77; ADR 0007; v0.4.0, `messagesschema/v0.3.0`, `webpush/v0.2.0`, `authmessages/v0.2.0`): (1) `Message.WithSubject(id)`, `MaxSubject`, `ErrInvalidSubject`, `Record.Subject` and `Event.Subject`: an opaque tag the sender sets, stored in the record and copied to every Event; `authmessages` sets it to the user id (F58). (2) **`retry.max_age` bounds retries, counted from the first attempt, and never applies to a message nobody has tried** (F60): an outage longer than the age no longer fails what fell due meanwhile, untried; it replaces the rule that measured the age from `max(Send, NotBefore)` (ADR 0003, §6), a stored body without a first-attempt time (written before A6) that already has attempts keeps counting from its first due time. `NotAfter` stays the deadline for a message useless late. (3) The `messages.webpush` keys are no longer `Required()` in `messagesschema`, and `webpush.New` refuses an empty key or subscriber, naming it, so a deployment that sends push fails when it starts (F77). The outbox layout stays 1: `subject` and `first_attempt_at` are new optional protobuf fields, read as empty from an outbox written before. F42 (labels for authmessages' keys) waits for genx, and F64 (`Once`) is left to jobs. |
 | 2026-12-05 | **A7** (epistemer, neozp D16, from Confab F81; v0.5.0): `messages/dir` writes, beside each Email's `<id>.eml`, a decoded `<id>.txt` (header `To`, `Subject`, `Kind`, `Id`, a blank line, then the text exactly as sent), so a person can copy a mailed link from it: in the .eml a link is quoted-printable (`?token=3D...`, soft line breaks) and a token copied from it is invalid. The .eml is unchanged, the .txt has mode 0600 like the other files, an SMS keeps its exact-text .txt and nothing else, and a delivery rewrites both files (at-least-once). No exported name or signature changes. Development transport only. |
+| 2026-12-11 | **A8** (Claude, additive under neozp D19, from epistemer/neozp#27 and ZaynPay FN-19; [ADR 0008](adr/0008-inbox.md); `inbox/v0.1.0`): a new nested module, `messages/inbox`, an in-app inbox in the app's PostgreSQL (§9a). Nothing in the existing modules changes. epistemer can overturn any part. |

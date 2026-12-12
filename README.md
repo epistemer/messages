@@ -32,6 +32,7 @@ go get github.com/epistemer/messages
 go get github.com/epistemer/messages/webpush        # Web Push (RFC 8030 / 8291 / 8292 VAPID)
 go get github.com/epistemer/messages/messagesschema # cfgx schema fragments
 go get github.com/epistemer/messages/authmessages   # auth.Sender for github.com/epistemer/auth
+go get github.com/epistemer/messages/inbox          # in-app inbox in the app's PostgreSQL
 ```
 
 ## Quickstart
@@ -102,6 +103,7 @@ env := messagestest.AssertSent(t, out, OrderShipped.Key(), "sara@confab.example"
 | `github.com/epistemer/messages/webpush` | `webpush` | Nested module implementing Web Push delivery (RFC 8030, RFC 8291 `aes128gcm` payload encryption, and RFC 8292 VAPID ES256 authentication) |
 | `github.com/epistemer/messages/messagesschema` | `messagesschema` | Nested module providing `cfgx/dsl` schema groups (`Group`, `SMTP`, `Dir`, `WebPush`) pinned with `GoName` |
 | `github.com/epistemer/messages/authmessages` | `authmessages` | Nested module implementing `auth.Sender` for `github.com/epistemer/auth`'s eight authentication message kinds |
+| `github.com/epistemer/messages/inbox` | `inbox` | Nested module: an in-app inbox in the app's PostgreSQL, put in the event's transaction, rendered in the reader's language when listed, with other channels relayed after commit ([ADR 0008](docs/adr/0008-inbox.md)) |
 
 The latest releases are `v0.3.0` for the root module, `webpush/v0.1.0`, `messagesschema/v0.2.0` and `authmessages/v0.1.0` (all 2026-11-29). Since v0.3.0 the outbox stores protobuf records, and `New` upgrades a v0.1 or v0.2 outbox in place (ADR 0006).
 
@@ -115,7 +117,7 @@ amendments are recorded in [docs/interface.md](docs/interface.md) §12 and
 - [docs/guide.md](docs/guide.md): task-oriented developer guide with tested examples.
 - [docs/interface.md](docs/interface.md): locked developer contract.
 - [docs/brief.md](docs/brief.md): design brief and record of needs.
-- [docs/adr/](docs/adr/): architecture decision records for SMTP ([0002](docs/adr/0002-smtp.md)), the outbox ([0003](docs/adr/0003-outbox.md)), auth integration ([0004](docs/adr/0004-auth-in-confab.md)), push ([0005](docs/adr/0005-push.md)), and the outbox's protobuf records ([0006](docs/adr/0006-protobuf-records.md)).
+- [docs/adr/](docs/adr/): architecture decision records for the inbox ([0008](docs/adr/0008-inbox.md)), SMTP ([0002](docs/adr/0002-smtp.md)), the outbox ([0003](docs/adr/0003-outbox.md)), auth integration ([0004](docs/adr/0004-auth-in-confab.md)), push ([0005](docs/adr/0005-push.md)), and the outbox's protobuf records ([0006](docs/adr/0006-protobuf-records.md)).
 - [docs/roadmap.md](docs/roadmap.md) and [docs/status.md](docs/status.md): milestones and session log.
 
 License: [MIT](LICENSE).
