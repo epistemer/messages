@@ -89,3 +89,8 @@
   - Each rule's test was checked by breaking the code that keeps it: without `skip locked` two relays hand a channel over twice; without `coalesce` a second mark moves the read time; without the receiver in `MarkRead` one receiver marks another's; without clearing a channel it is sent again.
   - Requires the released `messages v0.5.0`, so no replace. Next: tag `inbox/v0.1.0` (a tag push, from epistemer's local session), then ZaynPay moves its support inbox onto it.
 - Review: no cross-family review yet; Gemini (agy) can't be reached from this cloud session.
+
+## 2026-12-12
+
+- Released `inbox/v0.1.0` (tag on the merge of #21). ZaynPay's support inbox runs on it (epistemer/zaynpay#23, then #30 for the tag), so P4 is done.
+  - Waiting on you: nothing. A cross-family review of the inbox is still owed.

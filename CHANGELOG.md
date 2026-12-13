@@ -5,7 +5,7 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [inbox/v0.1.0] - unreleased
+## [inbox/v0.1.0] - 2026-12-12
 
 Amendment A8 ([ADR 0008](docs/adr/0008-inbox.md)), from epistemer/neozp#27.
 A new nested module; the root and the other nested modules are unchanged.
