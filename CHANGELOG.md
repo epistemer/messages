@@ -5,7 +5,7 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [inbox/v0.1.1] - unreleased
+## [inbox/v0.1.1] - 2026-12-14
 
 ### Fixed
 - `Relay` no longer lets notices that keep failing hold up newer ones. Each
