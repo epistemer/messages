@@ -777,7 +777,10 @@ Rules:
    the receiver doesn't hold. `MarkAllRead` and `Erase` return how many rows
    they changed.
 4. `Relay` hands each committed notice whose kind has `Also` to `send` once
-   per channel left, oldest first, one notice per transaction under
+   per channel left, in id order, starting after the last notice the Box's
+   previous call looked at and going round to the oldest again (inbox
+   v0.1.1), so notices that keep failing never keep newer ones waiting; one
+   notice per transaction under
    `for update skip locked`; a channel is cleared when `send` returns nil. At
    least once: a channel can be handed over again if the process stops between
    `send` and the commit. Failed channels stay; their errors are joined.

@@ -532,3 +532,48 @@ func TestRelayReportsAnUnknownKind(t *testing.T) {
 		t.Fatalf("Relay = %d, %v; want the good notice relayed and ErrUnknownKind", n, err)
 	}
 }
+
+// Notices that keep failing don't keep newer ones waiting: each Relay call
+// goes on after where the last one stopped (review of 2026-12-14).
+func TestRelayGoesPastFailingNotices(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	ctx := t.Context()
+	for range 5 {
+		put(t, pool, box, bob, Paid.With("stuck"))
+	}
+	put(t, pool, box, ada, Paid.With("P1"))
+
+	var mu sync.Mutex
+	sent := map[string]int{}
+	send := func(ctx context.Context, to inbox.Receiver, ch messages.Channel, msg messages.Message) error {
+		if to == bob {
+			return errors.New("bob has no address")
+		}
+		mu.Lock()
+		sent[to.ID+"/"+ch.String()]++
+		mu.Unlock()
+		return nil
+	}
+	for range 4 {
+		if _, err := box.Relay(ctx, pool, 3, send); err == nil {
+			t.Fatal("Relay over bob's notices returned no error")
+		}
+	}
+	if len(sent) != 2 {
+		t.Fatalf("after four calls of three, ada's notice went out on %v; want email and SMS", sent)
+	}
+	for k, n := range sent {
+		if n != 1 {
+			t.Fatalf("%s handed over %d times", k, n)
+		}
+	}
+	// The failing notices are still tried, from the start again.
+	var tried int
+	if _, err := box.Relay(ctx, pool, 0, func(ctx context.Context, to inbox.Receiver, ch messages.Channel, msg messages.Message) error {
+		tried++
+		return nil
+	}); err != nil || tried != 10 {
+		t.Fatalf("a later Relay tried %d channels, %v; want bob's ten", tried, err)
+	}
+}

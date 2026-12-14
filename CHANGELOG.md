@@ -5,6 +5,17 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [inbox/v0.1.1] - unreleased
+
+### Fixed
+- `Relay` no longer lets notices that keep failing hold up newer ones. Each
+  call started at the oldest notice and counted failed ones toward its limit,
+  so a limit's worth of notices whose send always fails (50 by default)
+  blocked every newer notice for good. A call now goes on after the last
+  notice the Box's previous call looked at, and goes round to the oldest
+  again, so a failed notice is retried once a round. Keep one `Box` for the
+  process. Found by the cross-model review of 2026-12-14.
+
 ## [inbox/v0.1.0] - 2026-12-12
 
 Amendment A8 ([ADR 0008](docs/adr/0008-inbox.md)), from epistemer/neozp#27.
