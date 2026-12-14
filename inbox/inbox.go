@@ -236,6 +236,9 @@ func WithClock(now func() time.Time) Option {
 // Box reads and writes the inbox table.
 type Box struct {
 	now func() time.Time
+
+	mu      sync.Mutex
+	relayed int64 // the last notice Relay looked at: the next call goes on after it
 }
 
 // New returns a Box.
@@ -384,31 +387,50 @@ func (b *Box) Erase(ctx context.Context, q Querier, to Receiver) (int64, error) 
 type Send func(ctx context.Context, to Receiver, ch messages.Channel, m messages.Message) error
 
 // Relay hands committed notices whose kind has Also to send, once for each of
-// their channels, oldest first, and returns how many channels it relayed. It
-// looks at no more than limit notices (DefaultLimit for zero or less).
+// their channels, and returns how many channels it relayed. It looks at no
+// more than limit notices (DefaultLimit for zero or less), in id order,
+// starting after the last notice the Box's previous Relay call looked at and
+// going round to the oldest again, so notices that keep failing never keep
+// newer ones waiting. Keep one Box for the process, since the Box remembers
+// where to go on.
 //
 // Each notice is relayed in a transaction of its own, which locks its row, so
 // two Relay calls never hand over the same notice at once. A channel is
 // marked relayed when send returns nil; if the process stops between the two,
 // that channel is handed over again: at least once. A channel whose send
-// fails stays for the next call; Relay goes on with the others and returns
+// fails stays for a later call; Relay goes on with the others and returns
 // the errors joined.
 func (b *Box) Relay(ctx context.Context, db Beginner, limit int, send Send) (int, error) {
 	if limit <= 0 {
 		limit = DefaultLimit
 	}
+	b.mu.Lock()
+	start := b.relayed
+	b.mu.Unlock()
 	var (
 		relayed int
 		errs    []error
-		last    int64
+		last    = start
+		upto    int64 // 0: no bound; once round to the oldest, the start
 	)
 	for range limit {
-		n, id, err := b.relayOne(ctx, db, last, send)
+		n, id, err := b.relayOne(ctx, db, last, upto, send)
 		if id == 0 {
 			if err != nil {
 				errs = append(errs, err)
+				break
 			}
-			break
+			if upto != 0 || start == 0 {
+				break // looked at every notice once
+			}
+			last, upto = 0, start // round to the oldest
+			n, id, err = b.relayOne(ctx, db, last, upto, send)
+			if id == 0 {
+				if err != nil {
+					errs = append(errs, err)
+				}
+				break
+			}
 		}
 		last = id
 		relayed += n
@@ -416,13 +438,16 @@ func (b *Box) Relay(ctx context.Context, db Beginner, limit int, send Send) (int
 			errs = append(errs, err)
 		}
 	}
+	b.mu.Lock()
+	b.relayed = last
+	b.mu.Unlock()
 	return relayed, errors.Join(errs...)
 }
 
-// relayOne relays the oldest notice after last that has channels left. It
-// returns the notice's id, or zero when there is none or it failed before
-// finding one.
-func (b *Box) relayOne(ctx context.Context, db Beginner, last int64, send Send) (n int, id int64, err error) {
+// relayOne relays the oldest notice after last, and no later than upto when
+// upto isn't zero, that has channels left. It returns the notice's id, or
+// zero when there is none or it failed before finding one.
+func (b *Box) relayOne(ctx context.Context, db Beginner, last, upto int64, send Send) (n int, id int64, err error) {
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return 0, 0, fmt.Errorf("inbox: relay: %w", err)
@@ -435,7 +460,7 @@ func (b *Box) relayOne(ctx context.Context, db Beginner, last int64, send Send) 
 		pending int
 	)
 	err = tx.QueryRow(ctx, `select id, receiver_type, receiver_id, kind, data::text, relay from inbox
-		where relay <> 0 and id > $1 order by id limit 1 for update skip locked`, last).
+		where relay <> 0 and id > $1 and ($2 = 0 or id <= $2) order by id limit 1 for update skip locked`, last, upto).
 		Scan(&id, &to.Type, &to.ID, &key, &data, &pending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, 0, nil

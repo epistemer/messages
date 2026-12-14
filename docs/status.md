@@ -94,3 +94,11 @@
 
 - Released `inbox/v0.1.0` (tag on the merge of #21). ZaynPay's support inbox runs on it (epistemer/zaynpay#23, then #30 for the tag), so P4 is done.
   - Waiting on you: nothing. A cross-family review of the inbox is still owed.
+
+## 2026-12-14
+
+- Cross-family review of the inbox (Gemini via agy, checked by Claude) found that `Relay` started at the oldest notice on every call and counted failed notices toward its limit, so 50 notices whose send always fails blocked every newer one for good.
+  - Fixed for `inbox/v0.1.1`, test first: the `Box` remembers the last notice a call looked at, the next call goes on after it and goes round to the oldest again. No schema or API change.
+  - Decided for epistemer, overturnable: a round-robin cursor kept in the `Box`, rather than a retry time per notice (a schema change). A process that makes a new `Box` per call keeps the old behaviour, so the docs say to keep one.
+  - Not changed (minor, from reading): list paging can skip a late commit; unknown relay bits use up the limit; `MarkRead` waits while a send holds the row.
+  - Next: tag `inbox/v0.1.1` on the merge commit, from epistemer's computer.
