@@ -102,3 +102,16 @@
   - Decided for epistemer, overturnable: a round-robin cursor kept in the `Box`, rather than a retry time per notice (a schema change). A process that makes a new `Box` per call keeps the old behaviour, so the docs say to keep one.
   - Not changed (minor, from reading): list paging can skip a late commit; unknown relay bits use up the limit; `MarkRead` waits while a send holds the row.
   - Next: tag `inbox/v0.1.1` on the merge commit, from epistemer's computer.
+
+## 2026-12-16: project skills for Claude and Gemini (docs and CI only)
+
+- **Asked by you:** "Add skills to the repos" (2026-12-16): the neozp skills
+  lived only in `~/.claude/skills` on one computer, so cloud sessions and agy
+  never loaded them.
+- **Landed:** `.claude/skills/messages/SKILL.md`, brought up to this repository's
+  current release, plus neozp's design rules (`.claude/skills/neozp/`,
+  vendored from epistemer/neozp); identical copies in `.agents/skills/` for
+  agy; `GEMINI.md`; a Skills section in `CLAUDE.md`; a `Skills` CI job that
+  fails when the copies differ.
+- **Next:** update the skill in the same pull request as any public API
+  change.
