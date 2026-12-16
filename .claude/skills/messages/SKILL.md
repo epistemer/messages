@@ -17,6 +17,8 @@ contract (locked, amendments in §12) and `docs/guide.md` has task-oriented
 examples. Load the `i18n`, `cfgx`, and `errors` skills too, and `auth` when
 wiring `authmessages`.
 
+Release tags this skill is written for: `v0.5.0`, `authmessages/v0.2.0`, `inbox/v0.1.1`, `messagesschema/v0.3.0`, `webpush/v0.2.0`.
+
 ## The model
 
 - **One declaration model across `Email`, `SMS`, and `Push`.** A kind is
