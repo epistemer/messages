@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/epistemer/messages/spikes/s1-smtp/testtext"
 	gomail "github.com/wneessen/go-mail"
 	gomailsmtp "github.com/wneessen/go-mail/smtp"
 )
@@ -338,14 +339,14 @@ func TestDeliverToMailpit(t *testing.T) {
 		},
 	}
 
-	const (
-		arabicSubject = "قبول محاضرتك في المؤتمر: تصميم الأنظمة"
-		fromName      = "مؤتمر كونفاب"
+	var (
+		arabicSubject = testtext.Arabic("your talk is accepted: systems design")
+		fromName      = testtext.Arabic("confab conference")
 		fromAddr      = "noreply@confab.example"
-		toName        = "د. ليلى حسن"
+		toName        = testtext.Arabic("dr. layla hassan")
 		toAddr        = "layla@example.com"
-		textBody      = "مرحباً د. ليلى، تم قبول محاضرتك في البرنامج.\n"
-		htmlBody      = "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body><p>مرحباً <strong>د. ليلى</strong>، تم قبول محاضرتك في البرنامج.</p></body></html>"
+		textBody      = testtext.Arabic("hello dr. layla, your talk is in the program") + ".\n"
+		htmlBody      = "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body><p>" + testtext.Arabic("hello") + " <strong>" + testtext.Arabic("dr. layla") + "</strong>" + testtext.Arabic(", your talk is in the program") + ".</p></body></html>"
 	)
 
 	for _, impl := range impls {
@@ -414,7 +415,7 @@ func TestHeaderInjection(t *testing.T) {
 		MessageID: "<msg-inj@confab.example>",
 		From:      Address{Name: "Confab", Address: "noreply@confab.example"},
 		To:        Address{Name: "Layla", Address: "layla@example.com"},
-		Subject:   "قبول محاضرتك",
+		Subject:   testtext.Arabic("your talk is accepted"),
 		Text:      "Body",
 		HTML:      "<p>Body</p>",
 	}
@@ -429,7 +430,7 @@ func TestHeaderInjection(t *testing.T) {
 		},
 		{
 			name:   "LF_in_To_Name_Arabic",
-			mutate: func(e *Envelope) { e.To.Name = "د. ليلى\nBcc: eve@example.com" },
+			mutate: func(e *Envelope) { e.To.Name = testtext.Arabic("dr. layla") + "\nBcc: eve@example.com" },
 		},
 		{
 			name:   "CRLF_in_Subject_ASCII",
@@ -437,7 +438,7 @@ func TestHeaderInjection(t *testing.T) {
 		},
 		{
 			name:   "CR_in_Subject_Arabic",
-			mutate: func(e *Envelope) { e.Subject = "قبول\rBcc: eve@example.com" },
+			mutate: func(e *Envelope) { e.Subject = testtext.Arabic("accepted") + "\rBcc: eve@example.com" },
 		},
 		{
 			name:   "CRLF_in_MessageID",
@@ -475,8 +476,8 @@ func TestHeaderInjection(t *testing.T) {
 	// Verify what raw stdlib (mime.QEncoding + net/mail.Address) and raw go-mail do
 	// without our validateEnvelope guard.
 	t.Run("raw_library_behavior_without_guard", func(t *testing.T) {
-		injName := "د. ليلى\r\nBcc: eve@example.com"
-		injSubj := "قبول\r\nBcc: eve@example.com"
+		injName := testtext.Arabic("dr. layla") + "\r\nBcc: eve@example.com"
+		injSubj := testtext.Arabic("accepted") + "\r\nBcc: eve@example.com"
 
 		// 1. Raw stdlib mime.QEncoding and mail.Address.String() do NOT refuse CR/LF;
 		// they RFC 2047-encode the control bytes (=0D=0A or base64), and mail.ParseAddress accepts it.

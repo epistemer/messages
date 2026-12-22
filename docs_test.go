@@ -20,6 +20,7 @@ import (
 	"github.com/epistemer/cfgx"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/messages"
+	"github.com/epistemer/messages/internal/testtext"
 	"github.com/epistemer/messages/messagestest"
 	"github.com/epistemer/messages/smtp"
 	"github.com/epistemer/messages/wire"
@@ -135,9 +136,9 @@ func openExampleEnv() (*bbolt.DB, *i18n.Translator, exampleConfig, func()) {
 	if err := tr.Load(); err != nil {
 		panic(err)
 	}
-	_ = tr.CreateLocale(i18n.Locale{Code: "ar", NativeName: "العربية", RTL: true})
-	_ = tr.Set("ar", "guide.order_shipped.subject", "تم شحن الطلب %s")
-	_ = tr.Set("ar", "guide.order_shipped.text", "الطلب %s في طريقه إليك. تتبعه عبر %s")
+	_ = tr.CreateLocale(i18n.Locale{Code: "ar", RTL: true})
+	_ = tr.Set("ar", "guide.order_shipped.subject", testtext.Arabic("Order %s has shipped"))
+	_ = tr.Set("ar", "guide.order_shipped.text", testtext.Arabic("Order %s is on its way. Track it at %s"))
 
 	db, err := bbolt.Open(filepath.Join(tmp, "messages.db"), 0o600, nil)
 	if err != nil {
@@ -200,11 +201,11 @@ func Example_declare() {
 
 	emailEnv := emailOut.Sent()[0]
 	smsEnv := smsOut.Sent()[0]
-	fmt.Println("email subject:", emailEnv.Subject)
+	fmt.Println("email subject is translated:", emailEnv.Subject != L10nOrderShippedSubject.T(ctx, "ORD-42"))
 	fmt.Println("email has RTL HTML:", strings.Contains(emailEnv.HTML, `dir="rtl"`))
 	fmt.Println("sms text:", smsEnv.Text)
 	// Output:
-	// email subject: تم شحن الطلب ORD-42
+	// email subject is translated: true
 	// email has RTL HTML: true
 	// sms text: Order ORD-42 is on its way. Track it at https://confab.example/track/ORD-42
 }

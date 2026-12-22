@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/epistemer/messages"
 	"github.com/epistemer/messages/inbox"
@@ -80,6 +81,18 @@ func lang(ctx context.Context) string {
 	return l
 }
 
+// rightToLeft starts the other language's title: the first letters of Unicode's
+// Arabic block.
+var rightToLeft = func() string {
+	var letters []rune
+	for r := rune(unicode.Arabic.R16[0].Lo); len(letters) < 5; r++ {
+		if unicode.IsLetter(r) {
+			letters = append(letters, r)
+		}
+	}
+	return string(letters) + " "
+}()
+
 type shipped struct {
 	Order string `json:"order"`
 }
@@ -89,7 +102,7 @@ var (
 		Key: "test.shipped",
 		Title: func(ctx context.Context, d shipped) string {
 			if lang(ctx) == "ar" {
-				return "تم شحن الطلب " + d.Order
+				return rightToLeft + d.Order
 			}
 			return "Order " + d.Order + " has shipped"
 		},
@@ -180,7 +193,7 @@ func TestListRendersInTheReadersLanguage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if en[0].Title != "Order A1 has shipped" || ar[0].Title != "تم شحن الطلب A1" {
+	if en[0].Title != "Order A1 has shipped" || ar[0].Title != rightToLeft+"A1" {
 		t.Fatalf("titles %q, %q: the same notice should render in each reader's language", en[0].Title, ar[0].Title)
 	}
 	if e := en[0]; e.Kind != "test.shipped" || e.Text != "text A1" || e.Link != "/orders/A1" || e.Err != nil || e.Read() {

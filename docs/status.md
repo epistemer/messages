@@ -1,5 +1,20 @@
 # Status
 
+## 2026-12-22: no Arabic written in the repository
+
+- **Asked by you:** no Arabic letter in the code, and the English written
+  beside one goes with it (2026-12-22).
+- **Landed:** 124 lines. Tests take their text in Arabic letters from
+  `testtext`, which makes it from another text and keeps the formatting verbs.
+  authmessages' tests had a list of 17 translations and, beside every English
+  text, the Arabic one; now each key is translated from its own text, and the
+  wanted Arabic comes from the wanted English. `authmessages` and the two
+  spikes are modules of their own, so each has its copy of `testtext`.
+- **How it got in:** each test that needed a second language wrote some by
+  hand, and nothing looked for it. neozp's `tools/agents/check` gets that
+  check once every package is clean.
+- No change to the exported API.
+
 ## 2026-11-24
 
 - epistemer created the repository and delegated ownership until

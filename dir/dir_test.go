@@ -21,6 +21,7 @@ import (
 	"github.com/epistemer/i18n/i18ntest"
 	"github.com/epistemer/messages"
 	"github.com/epistemer/messages/dir"
+	"github.com/epistemer/messages/internal/testtext"
 	"go.etcd.io/bbolt"
 )
 
@@ -255,13 +256,13 @@ func TestArabicSubjectAndMultipartRoundTrip(t *testing.T) {
 		t.Fatalf("dir.New: %v", err)
 	}
 
-	const (
+	var (
 		id            = messages.ID("abcdef0123456789abcdef0123456789")
-		arabicSubject = "رمز تسجيل الدخول إلى مؤتمر كونفاب"
-		fromName      = "مؤتمر كونفاب"
-		toName        = "د. ليلى حسن"
-		textBody      = "مرحباً د. ليلى، رمز الدخول الخاص بك هو 842913.\n"
-		htmlBody      = "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body dir=\"rtl\"><p>مرحباً د. ليلى</p><div dir=\"ltr\">842913</div></body></html>"
+		arabicSubject = testtext.Arabic("sign-in code for the confab conference")
+		fromName      = testtext.Arabic("confab conference")
+		toName        = testtext.Arabic("dr. layla hassan")
+		textBody      = testtext.Arabic("hello dr. layla, your code is") + " 842913.\n"
+		htmlBody      = "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body dir=\"rtl\"><p>" + testtext.Arabic("hello dr. layla") + "</p><div dir=\"ltr\">842913</div></body></html>"
 	)
 
 	env := messages.Envelope{

@@ -14,6 +14,7 @@ import (
 	"github.com/epistemer/errors"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
+	"github.com/epistemer/messages/internal/testtext"
 	"go.etcd.io/bbolt"
 )
 
@@ -151,7 +152,7 @@ func openTestDB(t *testing.T) (*bbolt.DB, string) {
 func newTestTranslator(t *testing.T) *i18n.Translator {
 	t.Helper()
 	tr := i18ntest.New(t, i18n.Locale{Code: "en", NativeName: "English"})
-	if err := tr.CreateLocale(i18n.Locale{Code: "ar", NativeName: "العربية", RTL: true}); err != nil {
+	if err := tr.CreateLocale(i18n.Locale{Code: "ar", RTL: true}); err != nil {
 		t.Fatalf("CreateLocale(ar): %v", err)
 	}
 	return tr
@@ -284,7 +285,7 @@ func TestNewValidation(t *testing.T) {
 
 func TestEmailLayout(t *testing.T) {
 	tr := newTestTranslator(t)
-	if err := tr.Set("ar", testL10nAppTitle.K(), "كونفاب"); err != nil {
+	if err := tr.Set("ar", testL10nAppTitle.K(), testtext.Arabic("confab")); err != nil {
 		t.Fatalf("tr.Set: %v", err)
 	}
 
@@ -319,14 +320,14 @@ func TestEmailLayout(t *testing.T) {
 			name:      "arabic RTL without title or highlight",
 			locale:    "ar",
 			appTitle:  nil,
-			heading:   "تغيير كلمة المرور",
-			body:      "تم تغيير كلمة المرور الخاصة بك.",
+			heading:   testtext.Arabic("password change"),
+			body:      testtext.Arabic("your password was changed") + ".",
 			highlight: "",
 			wantContains: []string{
 				`<html lang="ar" dir="rtl">`,
 				`<body dir="rtl"`,
-				`>تغيير كلمة المرور</h1>`,
-				`>تم تغيير كلمة المرور الخاصة بك.</p>`,
+				`>` + testtext.Arabic("password change") + `</h1>`,
+				`>` + testtext.Arabic("your password was changed") + `.</p>`,
 			},
 			wantAbsent: []string{
 				`color:#6b7280;margin-bottom:12px;`,
@@ -337,12 +338,12 @@ func TestEmailLayout(t *testing.T) {
 			name:      "arabic RTL with translated title and LTR highlight URL",
 			locale:    "ar",
 			appTitle:  testL10nAppTitle,
-			heading:   "إعادة تعيين",
-			body:      "افتح الرابط:",
+			heading:   testtext.Arabic("reset"),
+			body:      testtext.Arabic("open the link") + ":",
 			highlight: "https://confab.example/recover?token=abc&x=1",
 			wantContains: []string{
 				`<html lang="ar" dir="rtl">`,
-				`>كونفاب</div>`,
+				`>` + testtext.Arabic("confab") + `</div>`,
 				`<div dir="ltr" style="font-family:monospace;`,
 				`https://confab.example/recover?token=abc&amp;x=1</div>`,
 			},
@@ -688,13 +689,13 @@ func TestSendRefusals(t *testing.T) {
 func TestChannelRenderingRulesAndLocale(t *testing.T) {
 	db, _ := openTestDB(t)
 	tr := newTestTranslator(t)
-	if err := tr.Set("ar", testL10nSubject.K(), "مرحباً %s"); err != nil {
+	if err := tr.Set("ar", testL10nSubject.K(), testtext.Arabic("hello")+" %s"); err != nil {
 		t.Fatalf("tr.Set: %v", err)
 	}
-	if err := tr.Set("ar", testL10nText.K(), "أهلاً %s، رمزك هو %s."); err != nil {
+	if err := tr.Set("ar", testL10nText.K(), testtext.Arabic("hello %s, your code is")+" %s."); err != nil {
 		t.Fatalf("tr.Set: %v", err)
 	}
-	if err := tr.Set("ar", testL10nAppTitle.K(), "كونفاب"); err != nil {
+	if err := tr.Set("ar", testL10nAppTitle.K(), testtext.Arabic("confab")); err != nil {
 		t.Fatalf("tr.Set: %v", err)
 	}
 
@@ -749,9 +750,9 @@ func TestChannelRenderingRulesAndLocale(t *testing.T) {
 	emailID, err := m.Send(context.Background(), Recipient{
 		Channel: Email,
 		Address: "sara@confab.example",
-		Name:    "سارة",
+		Name:    testtext.Arabic("sara"),
 		Locale:  "ar-EG",
-	}, multiKind.With(payload{Name: "سارة", Code: "112233"}))
+	}, multiKind.With(payload{Name: testtext.Arabic("sara"), Code: "112233"}))
 	if err != nil {
 		t.Fatalf("Send Email: %v", err)
 	}
@@ -807,13 +808,13 @@ func TestChannelRenderingRulesAndLocale(t *testing.T) {
 	if eEnv.From.Address != "noreply@confab.example" || eEnv.From.Name != "Confab" {
 		t.Fatalf("Email From = %+v", eEnv.From)
 	}
-	if eEnv.Subject != "مرحباً سارة" {
+	if eEnv.Subject != testtext.Arabic("hello sara") {
 		t.Fatalf("Email Subject = %q, want Arabic translation", eEnv.Subject)
 	}
-	if eEnv.Text != "أهلاً سارة، رمزك هو 112233." {
+	if eEnv.Text != testtext.Arabic("hello sara, your code is")+" 112233." {
 		t.Fatalf("Email Text = %q, want Arabic translation", eEnv.Text)
 	}
-	if !strings.Contains(eEnv.HTML, `<html lang="ar" dir="rtl">`) || !strings.Contains(eEnv.HTML, `>كونفاب</div>`) {
+	if !strings.Contains(eEnv.HTML, `<html lang="ar" dir="rtl">`) || !strings.Contains(eEnv.HTML, `>`+testtext.Arabic("confab")+`</div>`) {
 		t.Fatalf("Email HTML missing RTL or Arabic app title:\n%s", eEnv.HTML)
 	}
 	if eEnv.Data != nil || eEnv.Attempt != 1 {

@@ -114,11 +114,11 @@ func Example_declare() {
 
 	emailEnv := emailOut.Sent()[0]
 	smsEnv := smsOut.Sent()[0]
-	fmt.Println("email subject:", emailEnv.Subject)
+	fmt.Println("email subject is translated:", emailEnv.Subject != L10nOrderShippedSubject.T(ctx, "ORD-42"))
 	fmt.Println("email has RTL HTML:", strings.Contains(emailEnv.HTML, `dir="rtl"`))
 	fmt.Println("sms text:", smsEnv.Text)
 	// Output:
-	// email subject: تم شحن الطلب ORD-42
+	// email subject is translated: true
 	// email has RTL HTML: true
 	// sms text: Order ORD-42 is on its way. Track it at https://confab.example/track/ORD-42
 }
