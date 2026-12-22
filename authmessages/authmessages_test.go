@@ -16,30 +16,11 @@ import (
 	"github.com/epistemer/i18n/i18ntest"
 	"github.com/epistemer/messages"
 	"github.com/epistemer/messages/authmessages"
+	"github.com/epistemer/messages/authmessages/internal/testtext"
 	"go.etcd.io/bbolt"
 )
 
 var testAppTitle = i18n.Key("branding.title", "Confab")
-
-var arabicTranslations = map[string]string{
-	"branding.title":                         "كونفاب",
-	"messages.auth.sign_in_code.subject":     "رمز تسجيل الدخول الخاص بك",
-	"messages.auth.sign_in_code.text":        "رمز تسجيل الدخول الخاص بك هو %s.",
-	"messages.auth.recovery_code.subject":    "رمز استعادة الحساب الخاص بك",
-	"messages.auth.recovery_code.text":       "رمز استعادة الحساب الخاص بك هو %s.",
-	"messages.auth.recovery_link.subject":    "إعادة تعيين كلمة المرور",
-	"messages.auth.recovery_link.text":       "افتح هذا الرابط لإعادة تعيين كلمة المرور: %s",
-	"messages.auth.invitation.subject":       "لقد تمت دعوتك",
-	"messages.auth.invitation.text":          "افتح هذا الرابط لقبول الدعوة وتعيين كلمة مرور: %s",
-	"messages.auth.password_changed.subject": "تم تغيير كلمة المرور الخاصة بك",
-	"messages.auth.password_changed.text":    "تم تغيير كلمة المرور في حسابك. إذا لم تكن أنت، استعد حسابك فورًا.",
-	"messages.auth.new_device.subject":       "تسجيل دخول جديد من جهاز",
-	"messages.auth.new_device.text":          "تم تذكر جهاز جديد في حسابك.",
-	"messages.auth.factor_added.subject":     "تمت إضافة عامل تحقق ثانٍ",
-	"messages.auth.factor_added.text":        "تمت إضافة عامل تحقق ثانٍ جديد إلى حسابك.",
-	"messages.auth.factor_removed.subject":   "تمت إزالة عامل تحقق ثانٍ",
-	"messages.auth.factor_removed.text":      "تمت إزالة عامل تحقق ثانٍ من حسابك.",
-}
 
 type testConfig struct{}
 
@@ -75,13 +56,17 @@ func (r *recordingTransport) Sent() []messages.Envelope {
 func setupTranslator(t *testing.T) *i18n.Translator {
 	t.Helper()
 	tr := i18ntest.New(t, i18n.Locale{Code: "en", NativeName: "English", FlagCode: "gb"})
-	ar := i18n.Locale{Code: "ar", NativeName: "العربية", FlagCode: "eg", RTL: true}
+	ar := i18n.Locale{Code: "ar", FlagCode: "eg", RTL: true}
 	if err := tr.CreateLocale(ar); err != nil {
 		t.Fatalf("CreateLocale(ar): %v", err)
 	}
-	for k, v := range arabicTranslations {
-		if err := tr.Set("ar", k, v); err != nil {
-			t.Fatalf("tr.Set(ar, %s): %v", k, err)
+	entries, err := tr.Search(ar.Code, i18n.Query{})
+	if err != nil {
+		t.Fatalf("tr.Search: %v", err)
+	}
+	for _, e := range entries {
+		if err := tr.Set(ar.Code, e.Key, testtext.Arabic(e.Source)); err != nil {
+			t.Fatalf("tr.Set(ar, %s): %v", e.Key, err)
 		}
 	}
 	return tr
@@ -150,9 +135,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 		code      string
 		token     string
 		enSubj    string
-		arSubj    string
 		enText    string
-		arText    string
 		highlight string
 	}
 
@@ -163,9 +146,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:    true,
 			code:      "SECRET_SIGNIN_654321",
 			enSubj:    "Your sign-in code",
-			arSubj:    "رمز تسجيل الدخول الخاص بك",
 			enText:    "Your sign-in code is SECRET_SIGNIN_654321.",
-			arText:    "رمز تسجيل الدخول الخاص بك هو SECRET_SIGNIN_654321.",
 			highlight: "SECRET_SIGNIN_654321",
 		},
 		{
@@ -174,9 +155,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:    true,
 			code:      "SECRET_RECCODE_918273",
 			enSubj:    "Your account recovery code",
-			arSubj:    "رمز استعادة الحساب الخاص بك",
 			enText:    "Your recovery code is SECRET_RECCODE_918273.",
-			arText:    "رمز استعادة الحساب الخاص بك هو SECRET_RECCODE_918273.",
 			highlight: "SECRET_RECCODE_918273",
 		},
 		{
@@ -185,9 +164,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:    true,
 			token:     "SECRET_RECTOK_tok998877",
 			enSubj:    "Reset your password",
-			arSubj:    "إعادة تعيين كلمة المرور",
 			enText:    "Open this link to reset your password: https://confab.example/admin/recover?token=SECRET_RECTOK_tok998877",
-			arText:    "افتح هذا الرابط لإعادة تعيين كلمة المرور: https://confab.example/admin/recover?token=SECRET_RECTOK_tok998877",
 			highlight: "https://confab.example/admin/recover?token=SECRET_RECTOK_tok998877",
 		},
 		{
@@ -196,9 +173,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:    true,
 			token:     "SECRET_INVTOK_inv112233",
 			enSubj:    "You have been invited",
-			arSubj:    "لقد تمت دعوتك",
 			enText:    "Open this link to accept your invitation and set a password: https://confab.example/admin/invite?token=SECRET_INVTOK_inv112233",
-			arText:    "افتح هذا الرابط لقبول الدعوة وتعيين كلمة مرور: https://confab.example/admin/invite?token=SECRET_INVTOK_inv112233",
 			highlight: "https://confab.example/admin/invite?token=SECRET_INVTOK_inv112233",
 		},
 		{
@@ -206,36 +181,28 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			specKey: "auth.password_changed",
 			secret:  false,
 			enSubj:  "Your password was changed",
-			arSubj:  "تم تغيير كلمة المرور الخاصة بك",
 			enText:  "The password on your account was changed. If this was not you, recover your account at once.",
-			arText:  "تم تغيير كلمة المرور في حسابك. إذا لم تكن أنت، استعد حسابك فورًا.",
 		},
 		{
 			kind:    auth.MsgNewDevice,
 			specKey: "auth.new_device",
 			secret:  false,
 			enSubj:  "New sign-in from a device",
-			arSubj:  "تسجيل دخول جديد من جهاز",
 			enText:  "A new device was remembered on your account.",
-			arText:  "تم تذكر جهاز جديد في حسابك.",
 		},
 		{
 			kind:    auth.MsgFactorAdded,
 			specKey: "auth.factor_added",
 			secret:  false,
 			enSubj:  "A second factor was added",
-			arSubj:  "تمت إضافة عامل تحقق ثانٍ",
 			enText:  "A new second factor was added to your account.",
-			arText:  "تمت إضافة عامل تحقق ثانٍ جديد إلى حسابك.",
 		},
 		{
 			kind:    auth.MsgFactorRemoved,
 			specKey: "auth.factor_removed",
 			secret:  false,
 			enSubj:  "A second factor was removed",
-			arSubj:  "تمت إزالة عامل تحقق ثانٍ",
 			enText:  "A second factor was removed from your account.",
-			arText:  "تمت إزالة عامل تحقق ثانٍ من حسابك.",
 		},
 	}
 
@@ -434,17 +401,19 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 		if arEnv.To.Address != "layla@confab.example" || arEnv.To.Channel != messages.Email {
 			t.Errorf("ar %s To = %+v", tc.specKey, arEnv.To)
 		}
-		if arEnv.Subject != tc.arSubj {
-			t.Errorf("ar %s Subject = %q, want %q", tc.specKey, arEnv.Subject, tc.arSubj)
+		if arEnv.Subject != testtext.Arabic(tc.enSubj) {
+			t.Errorf("ar %s Subject = %q, want %q", tc.specKey, arEnv.Subject, testtext.Arabic(tc.enSubj))
 		}
-		if arEnv.Text != tc.arText {
-			t.Errorf("ar %s Text = %q, want %q", tc.specKey, arEnv.Text, tc.arText)
+		// The code or link stays as it is; an empty one is found at the start.
+		before, after, _ := strings.Cut(tc.enText, tc.highlight)
+		if want := testtext.Arabic(before) + tc.highlight + testtext.Arabic(after); arEnv.Text != want {
+			t.Errorf("ar %s Text = %q, want %q", tc.specKey, arEnv.Text, want)
 		}
 		if !strings.Contains(arEnv.HTML, `<html lang="ar" dir="rtl">`) || !strings.Contains(arEnv.HTML, `<body dir="rtl"`) {
 			t.Errorf("ar %s HTML missing RTL lang/dir: %s", tc.specKey, arEnv.HTML)
 		}
-		if !strings.Contains(arEnv.HTML, ">كونفاب</div>") {
-			t.Errorf("ar %s HTML missing translated brand title كونفاب: %s", tc.specKey, arEnv.HTML)
+		if !strings.Contains(arEnv.HTML, ">"+testtext.Arabic("Confab")+"</div>") {
+			t.Errorf("ar %s HTML missing translated brand title: %s", tc.specKey, arEnv.HTML)
 		}
 		if tc.highlight != "" {
 			if !strings.Contains(arEnv.HTML, `<div dir="ltr"`) || !strings.Contains(arEnv.HTML, tc.highlight) {
@@ -466,7 +435,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 	if smsEnvs[0].Text != "Your sign-in code is SECRET_SMS_EN_111222." {
 		t.Errorf("en SMS Text = %q", smsEnvs[0].Text)
 	}
-	if smsEnvs[1].Text != "رمز تسجيل الدخول الخاص بك هو SECRET_SMS_AR_333444." {
+	if smsEnvs[1].Text != testtext.Arabic("Your sign-in code is ")+"SECRET_SMS_AR_333444." {
 		t.Errorf("ar SMS Text = %q", smsEnvs[1].Text)
 	}
 }
@@ -634,13 +603,13 @@ func TestLocaleFallbackOrder(t *testing.T) {
 		byAddr[env.To.Address] = env
 	}
 
-	if got := byAddr["u1@confab.example"].Subject; got != "تسجيل دخول جديد من جهاز" {
+	if got := byAddr["u1@confab.example"].Subject; got != testtext.Arabic("New sign-in from a device") {
 		t.Errorf("case 1 Subject = %q, want Arabic", got)
 	}
-	if got := byAddr["u2@confab.example"].Subject; got != "تسجيل دخول جديد من جهاز" {
+	if got := byAddr["u2@confab.example"].Subject; got != testtext.Arabic("New sign-in from a device") {
 		t.Errorf("case 2 Subject = %q, want Arabic from ctx", got)
 	}
-	if got := byAddr["u3@confab.example"].Subject; got != "تسجيل دخول جديد من جهاز" {
+	if got := byAddr["u3@confab.example"].Subject; got != testtext.Arabic("New sign-in from a device") {
 		t.Errorf("case 3 Subject = %q, want Arabic from ctx fallback", got)
 	}
 	if got := byAddr["u4@confab.example"].Subject; got != "New sign-in from a device" {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/epistemer/messages"
 	"github.com/epistemer/messages/dir"
+	"github.com/epistemer/messages/internal/testtext"
 )
 
 // An Email also gets a decoded <id>.txt beside its .eml (amendment A7): the
@@ -35,9 +36,9 @@ func TestEmailWritesDecodedTextBesideTheEml(t *testing.T) {
 		MessageID: "<0123456789abcdef0123456789abcdef@confab.example>",
 		Kind:      "confab.staff_invitation",
 		From:      messages.Sender{Name: "Confab", Address: "noreply@confab.example"},
-		To:        messages.Recipient{Channel: messages.Email, Name: "ليلى", Address: "layla@example.com"},
-		Subject:   "دعوة إلى كونفاب",
-		Text:      "مرحبا ليلى،\nافتحي الرابط: " + link + "\nشكرا 🙏",
+		To:        messages.Recipient{Channel: messages.Email, Name: testtext.Arabic("layla"), Address: "layla@example.com"},
+		Subject:   testtext.Arabic("invitation to confab"),
+		Text:      testtext.Arabic("hello layla,") + "\n" + testtext.Arabic("open the link") + ": " + link + "\n" + testtext.Arabic("thanks") + " 🙏",
 	}
 	if err := tr.Deliver(context.Background(), env); err != nil {
 		t.Fatal(err)

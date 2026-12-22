@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/epistemer/messages"
+	"github.com/epistemer/messages/internal/testtext"
 )
 
 func TestBuildTextOnly(t *testing.T) {
@@ -62,12 +63,12 @@ func TestBuildTextOnly(t *testing.T) {
 
 func TestBuildMultipartAlternativeArabic(t *testing.T) {
 	date := time.Date(2026, 11, 29, 18, 0, 0, 0, time.UTC)
-	const (
-		arabicSubject = "قبول محاضرتك في المؤتمر: تصميم الأنظمة"
-		fromName      = "مؤتمر كونفاب"
-		toName        = "د. ليلى حسن"
-		textBody      = "مرحباً د. ليلى، تم قبول محاضرتك في البرنامج.\n"
-		htmlBody      = "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body><p>مرحباً <strong>د. ليلى</strong></p></body></html>"
+	var (
+		arabicSubject = testtext.Arabic("your talk is accepted: systems design")
+		fromName      = testtext.Arabic("confab conference")
+		toName        = testtext.Arabic("dr. layla hassan")
+		textBody      = testtext.Arabic("hello dr. layla, your talk is in the program") + ".\n"
+		htmlBody      = "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body><p>" + testtext.Arabic("hello") + " <strong>" + testtext.Arabic("dr. layla") + "</strong></p></body></html>"
 	)
 	env := messages.Envelope{
 		ID:        "abcdef0123456789abcdef0123456789",

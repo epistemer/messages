@@ -17,39 +17,24 @@ import (
 	"github.com/epistemer/auth"
 	"github.com/epistemer/i18n"
 	"github.com/epistemer/i18n/i18ntest"
+	"github.com/epistemer/messages/spikes/s3-authmessages/testtext"
 	"go.etcd.io/bbolt"
 )
-
-var arabicTranslations = map[string]string{
-	"branding.title":                         "كونفاب",
-	"messages.auth.sign_in_code.subject":     "رمز تسجيل الدخول الخاص بك",
-	"messages.auth.sign_in_code.text":        "رمز تسجيل الدخول الخاص بك هو %s.",
-	"messages.auth.recovery_code.subject":    "رمز استعادة الحساب الخاص بك",
-	"messages.auth.recovery_code.text":       "رمز استعادة الحساب الخاص بك هو %s.",
-	"messages.auth.recovery_link.subject":    "إعادة تعيين كلمة المرور",
-	"messages.auth.recovery_link.text":       "افتح هذا الرابط لإعادة تعيين كلمة المرور: %s",
-	"messages.auth.invitation.subject":       "لقد تمت دعوتك",
-	"messages.auth.invitation.text":          "افتح هذا الرابط لقبول الدعوة وتعيين كلمة مرور: %s",
-	"messages.auth.password_changed.subject": "تم تغيير كلمة المرور الخاصة بك",
-	"messages.auth.password_changed.text":    "تم تغيير كلمة المرور في حسابك. إذا لم تكن أنت، استعد حسابك فورًا.",
-	"messages.auth.new_device.subject":       "تسجيل دخول جديد من جهاز",
-	"messages.auth.new_device.text":          "تم تذكر جهاز جديد في حسابك.",
-	"messages.auth.factor_added.subject":     "تمت إضافة عامل تحقق ثانٍ",
-	"messages.auth.factor_added.text":        "تمت إضافة عامل تحقق ثانٍ جديد إلى حسابك.",
-	"messages.auth.factor_removed.subject":   "تمت إزالة عامل تحقق ثانٍ",
-	"messages.auth.factor_removed.text":      "تمت إزالة عامل تحقق ثانٍ من حسابك.",
-}
 
 func setupTranslator(t *testing.T) *i18n.Translator {
 	t.Helper()
 	tr := i18ntest.New(t, i18n.Locale{Code: "en", NativeName: "English", FlagCode: "gb"})
-	ar := i18n.Locale{Code: "ar", NativeName: "العربية", FlagCode: "eg", RTL: true}
+	ar := i18n.Locale{Code: "ar", FlagCode: "eg", RTL: true}
 	if err := tr.CreateLocale(ar); err != nil {
 		t.Fatalf("CreateLocale(ar): %v", err)
 	}
-	for k, v := range arabicTranslations {
-		if err := tr.Set("ar", k, v); err != nil {
-			t.Fatalf("tr.Set(ar, %s): %v", k, err)
+	entries, err := tr.Search(ar.Code, i18n.Query{})
+	if err != nil {
+		t.Fatalf("tr.Search: %v", err)
+	}
+	for _, e := range entries {
+		if err := tr.Set(ar.Code, e.Key, testtext.Arabic(e.Source)); err != nil {
+			t.Fatalf("tr.Set(ar, %s): %v", e.Key, err)
 		}
 	}
 	return tr
@@ -188,7 +173,6 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 		code       string
 		token      string
 		enSubj     string
-		arSubj     string
 		expectBody string
 	}
 
@@ -199,7 +183,6 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:     true,
 			code:       "SECRET_SIGNIN_654321",
 			enSubj:     "Your sign-in code",
-			arSubj:     "رمز تسجيل الدخول الخاص بك",
 			expectBody: "SECRET_SIGNIN_654321",
 		},
 		{
@@ -208,7 +191,6 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:     true,
 			code:       "SECRET_RECCODE_918273",
 			enSubj:     "Your account recovery code",
-			arSubj:     "رمز استعادة الحساب الخاص بك",
 			expectBody: "SECRET_RECCODE_918273",
 		},
 		{
@@ -217,7 +199,6 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:     true,
 			token:      "SECRET_RECTOK_tok998877",
 			enSubj:     "Reset your password",
-			arSubj:     "إعادة تعيين كلمة المرور",
 			expectBody: "https://confab.example/admin/recover?token=SECRET_RECTOK_tok998877",
 		},
 		{
@@ -226,7 +207,6 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			secret:     true,
 			token:      "SECRET_INVTOK_inv112233",
 			enSubj:     "You have been invited",
-			arSubj:     "لقد تمت دعوتك",
 			expectBody: "https://confab.example/admin/invite?token=SECRET_INVTOK_inv112233",
 		},
 		{
@@ -234,28 +214,24 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 			name:   "password_changed",
 			secret: false,
 			enSubj: "Your password was changed",
-			arSubj: "تم تغيير كلمة المرور الخاصة بك",
 		},
 		{
 			kind:   auth.MsgNewDevice,
 			name:   "new_device",
 			secret: false,
 			enSubj: "New sign-in from a device",
-			arSubj: "تسجيل دخول جديد من جهاز",
 		},
 		{
 			kind:   auth.MsgFactorAdded,
 			name:   "factor_added",
 			secret: false,
 			enSubj: "A second factor was added",
-			arSubj: "تمت إضافة عامل تحقق ثانٍ",
 		},
 		{
 			kind:   auth.MsgFactorRemoved,
 			name:   "factor_removed",
 			secret: false,
 			enSubj: "A second factor was removed",
-			arSubj: "تمت إزالة عامل تحقق ثانٍ",
 		},
 	}
 
@@ -434,10 +410,10 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 		}
 
 		// Check Arabic email
-		arKey := "<layla@confab.example>|" + tc.arSubj
+		arKey := "<layla@confab.example>|" + testtext.Arabic(tc.enSubj)
 		arEML, ok := byRecipientSubj[arKey]
 		if !ok {
-			t.Fatalf("missing Arabic .eml for kind %s (subject %q)", tc.name, tc.arSubj)
+			t.Fatalf("missing Arabic .eml for kind %s (subject %q)", tc.name, testtext.Arabic(tc.enSubj))
 		}
 		if !strings.HasPrefix(arEML.RawSubject, "=?utf-8?q?") {
 			t.Errorf("Arabic raw Subject for %s not RFC 2047 Q-encoded: %q", tc.name, arEML.RawSubject)
@@ -445,8 +421,8 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 		if !strings.Contains(arEML.HTML, `lang="ar"`) || !strings.Contains(arEML.HTML, `dir="rtl"`) {
 			t.Errorf("Arabic HTML for %s missing lang=\"ar\" dir=\"rtl\": %s", tc.name, arEML.HTML)
 		}
-		if !strings.Contains(arEML.HTML, "كونفاب") {
-			t.Errorf("Arabic HTML for %s missing translated branding title كونفاب", tc.name)
+		if !strings.Contains(arEML.HTML, testtext.Arabic("Confab")) {
+			t.Errorf("Arabic HTML for %s missing translated branding title", tc.name)
 		}
 		if tc.expectBody != "" {
 			if !strings.Contains(arEML.Text, tc.expectBody) {
@@ -471,7 +447,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 	if !strings.Contains(joinedSMS, "Your sign-in code is SECRET_SMS_EN_111222.") {
 		t.Errorf("missing English SMS text in %q", joinedSMS)
 	}
-	if !strings.Contains(joinedSMS, "رمز تسجيل الدخول الخاص بك هو SECRET_SMS_AR_333444.") {
+	if !strings.Contains(joinedSMS, testtext.Arabic("Your sign-in code is ")+"SECRET_SMS_AR_333444.") {
 		t.Errorf("missing Arabic SMS text in %q", joinedSMS)
 	}
 

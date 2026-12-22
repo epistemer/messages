@@ -31,6 +31,7 @@ import (
 
 	"github.com/epistemer/cfgx"
 	"github.com/epistemer/messages"
+	"github.com/epistemer/messages/internal/testtext"
 )
 
 type fakeConfig struct {
@@ -311,11 +312,11 @@ func sampleArabicEnvelope() messages.Envelope {
 		ID:        "0123456789abcdef0123456789abcdef",
 		MessageID: "<0123456789abcdef0123456789abcdef@confab.example>",
 		Kind:      "confab.talk_accepted",
-		From:      messages.Sender{Name: "مؤتمر كونفاب", Address: "noreply@confab.example"},
-		To:        messages.Recipient{Channel: messages.Email, Name: "د. ليلى حسن", Address: "layla@example.com", Locale: "ar"},
-		Subject:   "قبول محاضرتك في المؤتمر: تصميم الأنظمة",
-		Text:      "مرحباً د. ليلى، تم قبول محاضرتك في البرنامج.\n",
-		HTML:      "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body><p>مرحباً <strong>د. ليلى</strong>، تم قبول محاضرتك في البرنامج.</p></body></html>",
+		From:      messages.Sender{Name: testtext.Arabic("confab conference"), Address: "noreply@confab.example"},
+		To:        messages.Recipient{Channel: messages.Email, Name: testtext.Arabic("dr. layla hassan"), Address: "layla@example.com", Locale: "ar"},
+		Subject:   testtext.Arabic("your talk is accepted: systems design"),
+		Text:      testtext.Arabic("hello dr. layla, your talk is in the program") + ".\n",
+		HTML:      "<!doctype html><html lang=\"ar\" dir=\"rtl\"><body><p>" + testtext.Arabic("hello") + " <strong>" + testtext.Arabic("dr. layla") + "</strong>" + testtext.Arabic(", your talk is in the program") + ".</p></body></html>",
 		Attempt:   1,
 	}
 }
@@ -555,12 +556,12 @@ func TestHeaderInjectionRefusal(t *testing.T) {
 		},
 		{
 			name:   "LF_in_To_Name",
-			mutate: func(e *messages.Envelope) { e.To.Name = "د. ليلى\nBcc: eve@example.com" },
+			mutate: func(e *messages.Envelope) { e.To.Name = testtext.Arabic("dr. layla") + "\nBcc: eve@example.com" },
 			want:   messages.ErrControlChar,
 		},
 		{
 			name:   "CR_in_Subject",
-			mutate: func(e *messages.Envelope) { e.Subject = "قبول\rBcc: eve@example.com" },
+			mutate: func(e *messages.Envelope) { e.Subject = testtext.Arabic("accepted") + "\rBcc: eve@example.com" },
 			want:   messages.ErrControlChar,
 		},
 		{
