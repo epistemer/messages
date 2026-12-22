@@ -580,6 +580,24 @@ func TestRelayGoesPastFailingNotices(t *testing.T) {
 	}
 }
 
+// The largest id there can be is on the first page, as every other is.
+func TestTheLastID(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	if _, err := pool.Exec(t.Context(), "alter table inbox alter column id restart with 9223372036854775807"); err != nil {
+		t.Fatal(err)
+	}
+	last := put(t, pool, box, ada, Paid.With("P1"))
+	for name, list := range lists(box) {
+		if page, err := list(t.Context(), pool, ada, 0, 0); err != nil || len(page) != 1 || page[0].ID != last {
+			t.Errorf("%s = %+v, %v; want the notice %d", name, page, err, last)
+		}
+		if page, err := list(t.Context(), pool, ada, last, 0); err != nil || len(page) != 0 {
+			t.Errorf("%s before %d = %+v, %v; want none", name, last, page, err)
+		}
+	}
+}
+
 // Ids are bigint, so a table that outgrows integer still pages and relays.
 func TestIDsPastInteger(t *testing.T) {
 	pool := db(t)

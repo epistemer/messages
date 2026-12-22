@@ -151,5 +151,9 @@
   - *What catches it now:* `TestIDsPastInteger` starts the table's ids at
     5,000,000,000 and pages and relays there. The other queries were read for
     the same pattern: none has it.
-- **Next:** the Gemini review, then tag `inbox/v0.2.0` on the merge commit
+- **Gemini Neon's review** (at 8eb79da) was clean but for one low finding,
+  fixed: the first page started below the largest bigint, so a notice with
+  exactly that id was left out, where the query before the fix returned it.
+  The page now goes up to an id and includes it. `TestTheLastID` holds it.
+- **Next:** tag `inbox/v0.2.0` on the merge commit
   (with the tag in the skill's tag line and the changelog dated).

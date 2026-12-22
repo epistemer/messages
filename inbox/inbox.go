@@ -310,15 +310,16 @@ func list(ctx context.Context, q Querier, to Receiver, before int64, limit int, 
 		limit = DefaultLimit
 	}
 	limit = min(limit, MaxLimit)
-	if before <= 0 {
-		before = math.MaxInt64 // the newest
+	upto := int64(math.MaxInt64) // the newest, whatever its id
+	if before > 0 {
+		upto = before - 1
 	}
 	// $3 is compared with id and nothing else, so PostgreSQL types it bigint
 	// like id: beside a literal, as in $3 <= 0, it would be an integer and
 	// refuse ids past 2^31-1.
 	rows, err := q.Query(ctx, `select id, kind, data::text, at, read_at from inbox
-		where receiver_type = $1 and receiver_id = $2 and id < $3`+where+`
-		order by id desc limit $4`, to.Type, to.ID, before, limit)
+		where receiver_type = $1 and receiver_id = $2 and id <= $3`+where+`
+		order by id desc limit $4`, to.Type, to.ID, upto, limit)
 	if err != nil {
 		return nil, fmt.Errorf("inbox: list: %w", err)
 	}
