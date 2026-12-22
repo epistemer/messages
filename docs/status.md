@@ -11,8 +11,8 @@
   wanted Arabic comes from the wanted English. `authmessages` and the two
   spikes are modules of their own, so each has its copy of `testtext`.
 - **How it got in:** each test that needed a second language wrote some by
-  hand, and nothing looked for it. neozp's `tools/agents/check` gets that
-  check once every package is clean.
+  hand, and nothing looked for it. neozp's `tools/agents/check` has that
+  check now.
 - No change to the exported API.
 
 ## 2026-11-24
