@@ -36,3 +36,4 @@ start as soon as M1 has merged the shared types.
 | ☑ | P2 amendment A6: `WithSubject` (F58), `retry.max_age` from the first attempt (F60), optional Web Push keys (F77) (ADR 0007) | CI green; v0.4.0, `messagesschema/v0.3.0`, `webpush/v0.2.0` and `authmessages/v0.2.0` tagged (2026-12-02) |
 | ☑ | P3 amendment A7: `messages/dir` writes a decoded `<id>.txt` beside an Email's `.eml` (Confab F81, neozp D16) | CI green; v0.5.0 tagged (2026-12-05) |
 | ☑ | P4 amendment A8: `messages/inbox`, an in-app inbox in the app's PostgreSQL (epistemer/neozp#27, ADR 0008) | CI green with the PostgreSQL job; `inbox/v0.1.0` tagged; ZaynPay's support stand-in replaced |
+| ☐ | P5 amendment A9: `Box.ListUnread` in `messages/inbox` (epistemer/messages#26) | CI green with the PostgreSQL job; `inbox/v0.2.0` tagged |

@@ -1,6 +1,6 @@
 ---
 name: messages
-description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and Web Push notifications rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
+description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and Web Push notifications rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
 ---
 
 # Using messages
@@ -10,7 +10,8 @@ decoded `<id>.txt` beside each `.eml`), with `messagesschema/v0.3.0`,
 `webpush/v0.2.0` and `authmessages/v0.2.0` (tagged with v0.4.0, A6:
 `WithSubject`, retry age from the first attempt, optional push keys) and
 `inbox/v0.1.1` (2026-12-14; A8, ADR 0008), alongside `cfgx`, `i18n`,
-`errors`, and `auth`. Look at the version in the app's `go.mod`; if it's
+`errors`, and `auth`. `Box.ListUnread` (A9) comes with inbox's next release
+and isn't in v0.1.1. Look at the version in the app's `go.mod`; if it's
 newer, read the repo's `CHANGELOG.md`. The source is
 https://github.com/epistemer/messages; `docs/interface.md` is the full
 contract (locked, amendments in §12) and `docs/guide.md` has task-oriented
@@ -228,6 +229,7 @@ var (
 box := inbox.New() // one Box per process: Relay remembers where it stopped
 id, err := box.Put(ctx, tx, Customer(c.ID), InboxShipped.With(data)) // in the event's pgx.Tx
 entries, err := box.List(ctx, pool, Customer(c.ID), before, 50) // newest first, lister's language
+unread, err := box.ListUnread(ctx, pool, Customer(c.ID), before, 50) // the same, without the read ones (next release)
 n, err := box.Unread(ctx, pool, Customer(c.ID))
 err = box.MarkRead(ctx, pool, Customer(c.ID), id) // ErrNotFound for another receiver's id
 
@@ -247,6 +249,10 @@ _, err = box.Relay(ctx, pool, 0, func(ctx context.Context, to inbox.Receiver, ch
   is no longer declared (`ErrUnknownKind`) or whose data no longer decodes
   (the decode error) is listed with `Entry.Err` set and empty texts; the rest of the list is
   unharmed. `Entry.Read()` reports whether it was marked read.
+- For an "unread" tab call `ListUnread`: never drop read entries from `List`'s
+  pages, which leaves them short, and never query the `inbox` table yourself.
+  Page both with `before` set to the last entry's `ID`, even if that entry has
+  been marked read since.
 - `Relay` is at least once per channel; a failed channel stays for the next
   call, and failing notices never block newer ones (v0.1.1). `MarkAllRead` and
   `Erase` return rows changed. Inbox errors (`ErrReceiver`, `ErrNotice`,

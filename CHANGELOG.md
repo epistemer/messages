@@ -10,6 +10,12 @@ All notable changes to this module and its nested modules (`webpush`,
 The next release of `messages/inbox`; the root and the other nested modules
 are unchanged. The table is unchanged too: nothing to migrate.
 
+### Added
+- `Box.ListUnread` (amendment A9): `List` with only the notices not marked
+  read, for an "unread" tab. Same order, paging, limits and rendering as
+  `List`, through one implementation. Read notices are left out by the query,
+  so a page is full while enough unread ones are left.
+
 ### Fixed
 - `List` and `Relay` work with ids past 2147483647. PostgreSQL typed the id
   they go on from as `integer`, because the query also compared it with a

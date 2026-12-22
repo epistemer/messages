@@ -274,8 +274,9 @@ func (b *Box) Put(ctx context.Context, tx pgx.Tx, to Receiver, n Notice) (int64,
 	return id, nil
 }
 
-// DefaultLimit is the page size List uses for a limit of zero or less, and
-// MaxLimit the largest it accepts.
+// DefaultLimit is the page size List and ListUnread use for a limit of zero
+// or less, and MaxLimit the largest page they return: a larger limit is cut
+// to it.
 const (
 	DefaultLimit = 50
 	MaxLimit     = 500
@@ -286,6 +287,22 @@ const (
 // newest when before is zero or less: pass the last Entry's ID for the next
 // page.
 func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error) {
+	return list(ctx, q, to, before, limit, "")
+}
+
+// ListUnread is List with only the notices not marked read. A page is full
+// while enough unread notices are left, however many read ones lie between
+// them, and marking notices read between two pages, the last Entry's too,
+// neither repeats nor skips another.
+func (b *Box) ListUnread(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error) {
+	return list(ctx, q, to, before, limit, " and read_at is null")
+}
+
+// list is List and ListUnread. where is SQL that narrows the receiver's
+// notices: "" for all of them, or a constant that starts with " and ". It is
+// text in the query and not a parameter, so that a partial index can serve
+// it.
+func list(ctx context.Context, q Querier, to Receiver, before int64, limit int, where string) ([]Entry, error) {
 	if !receiver(to) {
 		return nil, ErrReceiver
 	}
@@ -300,7 +317,7 @@ func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, li
 	// like id: beside a literal, as in $3 <= 0, it would be an integer and
 	// refuse ids past 2^31-1.
 	rows, err := q.Query(ctx, `select id, kind, data::text, at, read_at from inbox
-		where receiver_type = $1 and receiver_id = $2 and id < $3
+		where receiver_type = $1 and receiver_id = $2 and id < $3`+where+`
 		order by id desc limit $4`, to.Type, to.ID, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("inbox: list: %w", err)
