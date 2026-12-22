@@ -5,9 +5,9 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]: inbox/v0.2.0
+## [inbox/v0.2.0] - 2026-12-22
 
-The next release of `messages/inbox`; the root and the other nested modules
+A release of `messages/inbox`; the root and the other nested modules
 are unchanged. The table is unchanged too: nothing to migrate.
 
 ### Added

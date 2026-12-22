@@ -9,16 +9,15 @@ Written for **messages v0.5.0** (2026-12-05; A7: `messages/dir` writes a
 decoded `<id>.txt` beside each `.eml`), with `messagesschema/v0.3.0`,
 `webpush/v0.2.0` and `authmessages/v0.2.0` (tagged with v0.4.0, A6:
 `WithSubject`, retry age from the first attempt, optional push keys) and
-`inbox/v0.1.1` (2026-12-14; A8, ADR 0008), alongside `cfgx`, `i18n`,
-`errors`, and `auth`. `Box.ListUnread` (A9) comes with inbox's next release
-and isn't in v0.1.1. Look at the version in the app's `go.mod`; if it's
+`inbox/v0.2.0` (2026-12-22; A9: `Box.ListUnread`), alongside `cfgx`, `i18n`,
+`errors`, and `auth`. Look at the version in the app's `go.mod`; if it's
 newer, read the repo's `CHANGELOG.md`. The source is
 https://github.com/epistemer/messages; `docs/interface.md` is the full
 contract (locked, amendments in §12) and `docs/guide.md` has task-oriented
 examples. Load the `i18n`, `cfgx`, and `errors` skills too, and `auth` when
 wiring `authmessages`.
 
-Release tags this skill is written for: `v0.5.0`, `authmessages/v0.2.0`, `inbox/v0.1.1`, `messagesschema/v0.3.0`, `webpush/v0.2.0`.
+Release tags this skill is written for: `v0.5.0`, `authmessages/v0.2.0`, `inbox/v0.1.1`, `inbox/v0.2.0`, `messagesschema/v0.3.0`, `webpush/v0.2.0`.
 
 ## The model
 
@@ -229,7 +228,7 @@ var (
 box := inbox.New() // one Box per process: Relay remembers where it stopped
 id, err := box.Put(ctx, tx, Customer(c.ID), InboxShipped.With(data)) // in the event's pgx.Tx
 entries, err := box.List(ctx, pool, Customer(c.ID), before, 50) // newest first, lister's language
-unread, err := box.ListUnread(ctx, pool, Customer(c.ID), before, 50) // the same, without the read ones (next release)
+unread, err := box.ListUnread(ctx, pool, Customer(c.ID), before, 50) // the same, without the read ones
 n, err := box.Unread(ctx, pool, Customer(c.ID))
 err = box.MarkRead(ctx, pool, Customer(c.ID), id) // ErrNotFound for another receiver's id
 
