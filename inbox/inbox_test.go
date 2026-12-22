@@ -577,3 +577,31 @@ func TestRelayGoesPastFailingNotices(t *testing.T) {
 		t.Fatalf("a later Relay tried %d channels, %v; want bob's ten", tried, err)
 	}
 }
+
+// Ids are bigint, so a table that outgrows integer still pages and relays.
+func TestIDsPastInteger(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, "alter table inbox alter column id restart with 5000000000"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, pool, box, ada, Paid.With("P1"))
+	last := put(t, pool, box, ada, Paid.With("P2"))
+	list, err := box.List(ctx, pool, ada, last, 0)
+	if err != nil || len(list) != 1 || list[0].Title != "Paid P1" {
+		t.Errorf("List before %d = %+v, %v; want P1", last, list, err)
+	}
+
+	// One notice a call: the third goes round to the oldest, bounded by the
+	// notice the second looked at.
+	down := errors.New("no email today")
+	for i := range 3 {
+		_, err := box.Relay(ctx, pool, 1, func(context.Context, inbox.Receiver, messages.Channel, messages.Message) error {
+			return down
+		})
+		if !errors.Is(err, down) {
+			t.Errorf("Relay call %d = %v, want the send's error", i+1, err)
+		}
+	}
+}

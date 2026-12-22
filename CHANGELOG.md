@@ -5,6 +5,17 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]: inbox/v0.2.0
+
+The next release of `messages/inbox`; the root and the other nested modules
+are unchanged. The table is unchanged too: nothing to migrate.
+
+### Fixed
+- `List` and `Relay` work with ids past 2147483647. PostgreSQL typed the id
+  they go on from as `integer`, because the query also compared it with a
+  literal, so with a larger one `List` failed on every page after the first,
+  and `Relay` on going round to the oldest notice.
+
 ## [inbox/v0.1.1] - 2026-12-14
 
 ### Fixed

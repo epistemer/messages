@@ -35,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -292,8 +293,14 @@ func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, li
 		limit = DefaultLimit
 	}
 	limit = min(limit, MaxLimit)
+	if before <= 0 {
+		before = math.MaxInt64 // the newest
+	}
+	// $3 is compared with id and nothing else, so PostgreSQL types it bigint
+	// like id: beside a literal, as in $3 <= 0, it would be an integer and
+	// refuse ids past 2^31-1.
 	rows, err := q.Query(ctx, `select id, kind, data::text, at, read_at from inbox
-		where receiver_type = $1 and receiver_id = $2 and ($3 <= 0 or id < $3)
+		where receiver_type = $1 and receiver_id = $2 and id < $3
 		order by id desc limit $4`, to.Type, to.ID, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("inbox: list: %w", err)
@@ -460,7 +467,7 @@ func (b *Box) relayOne(ctx context.Context, db Beginner, last, upto int64, send 
 		pending int
 	)
 	err = tx.QueryRow(ctx, `select id, receiver_type, receiver_id, kind, data::text, relay from inbox
-		where relay <> 0 and id > $1 and ($2 = 0 or id <= $2) order by id limit 1 for update skip locked`, last, upto).
+		where relay <> 0 and id > $1 and ($2::bigint = 0 or id <= $2) order by id limit 1 for update skip locked`, last, upto).
 		Scan(&id, &to.Type, &to.ID, &key, &data, &pending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, 0, nil
