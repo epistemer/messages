@@ -111,7 +111,8 @@
 - **Landed:** `.claude/skills/messages/SKILL.md`, brought up to this repository's
   current release, plus neozp's design rules (`.claude/skills/neozp/`,
   vendored from epistemer/neozp); identical copies in `.agents/skills/` for
-  agy; `GEMINI.md`; a Skills section in `CLAUDE.md`; a `Skills` CI job that
-  fails when the copies differ.
+  agy; `AGENTS.md` with a Skills section, which `CLAUDE.md` and
+  `GEMINI.md` import; a `Skills` CI job running neozp's `tools/agents/check`
+  (copies identical, the skill changed with the API, release tags listed).
 - **Next:** update the skill in the same pull request as any public API
   change.

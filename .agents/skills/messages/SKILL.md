@@ -37,9 +37,11 @@ Release tags this skill is written for: `v0.5.0`, `authmessages/v0.2.0`, `inbox/
   until `retry.attempts` or `retry.max_age` (counted from the first attempt,
   so an outage never fails an untried message), and delete the body when a
   terminal state (`Sent`, `Failed`, `Expired`, `Cancelled`) is reached.
-- **Secrets never touch disk.** A kind with `Secret: true` (codes, recovery
-  links, invitations) is never written to `bbolt`, requires `NotAfter`, retries
-  only in memory, and becomes `Lost` if `Run` stops before delivery.
+- **Secrets never touch the outbox.** A kind with `Secret: true` (codes,
+  recovery links, invitations) is never written to `bbolt`, requires `NotAfter`, retries
+  only in memory, and becomes `Lost` if `Run` stops before delivery. The
+  `messages/dir` transport does write it to a file: use `dir` only in
+  development.
 - **No body or raw error leaks.** No transport logs messages. Operational
   `slog` records log only `id`, `kind`, `channel`, and a masked address.
   `Record` and `Event` carry an opaque `Subject` tag (whom it was for) instead
@@ -160,9 +162,10 @@ id, err := m.Send(ctx, messages.Recipient{
 
 ```go
 // schema (messagesschema): GroupWith gives the app's own defaults
+// No Transport default: email.transport stays required, so a production
+// config that leaves it out fails at start instead of writing mail to disk.
 var Messages = messagesschema.GroupWith(messagesschema.Defaults{
-	Transport:   messages.EmailTransportDir, // makes email.transport optional
-	FromAddress: "no-reply@confab.example",  // makes from.address optional
+	FromAddress: "no-reply@confab.example", // makes from.address optional
 	Outbox:      "data/messages.db",
 }, messagesschema.SMTP(), messagesschema.DirAt("data/mail"), messagesschema.WebPush())
 
@@ -185,7 +188,9 @@ m, err := messages.New(db, cfg, tr,
   5xx/auth/STARTTLS → `Permanent`, 4xx/network → temporary.
 - **`messages/dir`**: development transport writing `<id>.eml` (`Email`),
   `<id>.txt` (`SMS`), or `<id>.json` (`Push`) atomically, mode `0600` in a
-  `0700` directory, with a startup warning. An `Email` also gets a decoded
+  `0700` directory, with a startup warning: these files hold `Secret: true`
+  bodies (sign-in codes, recovery and invitation links) in plain text, so
+  never pick `dir` outside development, and never make it a default. An `Email` also gets a decoded
   `<id>.txt` (header `To`, `Subject`, `Kind`, `Id`, then the text exactly as
   sent): copy a mailed link from it, never from the `.eml`, whose
   quoted-printable encoding (`?token=3D...`) makes the token invalid (A7).
@@ -239,8 +244,8 @@ _, err = box.Relay(ctx, pool, 0, func(ctx context.Context, to inbox.Receiver, ch
 
 - Copy `inbox.Schema` into one of the app's migrations; the package runs no DDL.
 - `D` is stored as JSON: keep it to ids, amounts, names. A notice whose kind
-  is no longer declared or whose data no longer decodes is listed with
-  `Entry.Err` set (`ErrUnknownKind`) and empty texts; the rest of the list is
+  is no longer declared (`ErrUnknownKind`) or whose data no longer decodes
+  (the decode error) is listed with `Entry.Err` set and empty texts; the rest of the list is
   unharmed. `Entry.Read()` reports whether it was marked read.
 - `Relay` is at least once per channel; a failed channel stays for the next
   call, and failing notices never block newer ones (v0.1.1). `MarkAllRead` and
@@ -262,7 +267,7 @@ messagestest.Flush(t, m)
 env := messagestest.AssertSent(t, emailOut, OrderShipped.Key(), to.Address)
 ```
 
-- `emailOut.Fail(err)` makes the next `Deliver` fail (pass
+- `emailOut.Fail(err)` makes the next `Deliver` fail, once (pass
   `messages.Permanent(err)`, `messages.Undeliverable(err)`, or
   `messages.RetryAfter(d, err)` to test classification).
 - `clock.Advance(d)` moves past `NotBefore`, `NotAfter`, backoffs, leases,
@@ -300,7 +305,8 @@ route builders for those pages, which return a `handlers.Link`.)
   flow; sending that kind then returns `authmessages.ErrMissingLinkBuilder`.
 - The page a link opens only renders a POST form holding the token; the app
   calls auth's `Follow` or `Accept` in the POST, never on the GET (neozp
-  D9/D10). authmessages' keys have no labels file yet (waiting for genx).
+  D9/D10). An unsubscribe, once designed, is RFC 8058's one-click
+  `List-Unsubscribe-Post`, never a GET link that unsubscribes. authmessages' keys have no labels file yet (waiting for genx).
 
 ## Pitfalls
 
@@ -339,7 +345,10 @@ brief.
 
 This file lives in messages's repository at `.claude/skills/messages/SKILL.md`
 (https://github.com/epistemer/messages), with an identical copy for agy at
-`.agents/skills/messages/SKILL.md`. When the public API changes, update this file
-in the same pull request, bump the "Written for" line, and copy it over the
-`.agents` copy; CI fails when the copies differ. Apps vendor
+`.agents/skills/messages/SKILL.md`. When the exported API changes, update this file
+in the same pull request and copy it over the `.agents` copy. When you
+prepare a release, bump the "Written for" line and add the new tag to the
+line "Release tags this skill is written for:". CI (neozp's
+`tools/agents/check`) fails when the copies differ, when the API changed but
+this file didn't, and when a release or a pushed tag isn't on that line. Apps vendor
 it with neozp's `tools/skills/sync`.

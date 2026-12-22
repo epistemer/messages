@@ -52,7 +52,8 @@ func (o *Outbox) Sent() []messages.Envelope {
 	return out
 }
 
-// Fail configures o so that subsequent Deliver calls fail with err (pass nil to clear).
+// Fail makes the next Deliver call fail with err, once: Deliver consumes it.
+// Fail(nil) clears an error not yet consumed.
 func (o *Outbox) Fail(err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
