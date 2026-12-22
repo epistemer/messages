@@ -5,6 +5,23 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [inbox/v0.2.0] - 2026-12-22
+
+A release of `messages/inbox`; the root and the other nested modules
+are unchanged. The table is unchanged too: nothing to migrate.
+
+### Added
+- `Box.ListUnread` (amendment A9): `List` with only the notices not marked
+  read, for an "unread" tab. Same order, paging, limits and rendering as
+  `List`, through one implementation. Read notices are left out by the query,
+  so a page is full while enough unread ones are left.
+
+### Fixed
+- `List` and `Relay` work with ids past 2147483647. PostgreSQL typed the id
+  they go on from as `integer`, because the query also compared it with a
+  literal, so with a larger one `List` failed on every page after the first,
+  and `Relay` on going round to the oldest notice.
+
 ## [inbox/v0.1.1] - 2026-12-14
 
 ### Fixed

@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -575,5 +577,285 @@ func TestRelayGoesPastFailingNotices(t *testing.T) {
 		return nil
 	}); err != nil || tried != 10 {
 		t.Fatalf("a later Relay tried %d channels, %v; want bob's ten", tried, err)
+	}
+}
+
+// The largest id there can be is on the first page, as every other is.
+func TestTheLastID(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	if _, err := pool.Exec(t.Context(), "alter table inbox alter column id restart with 9223372036854775807"); err != nil {
+		t.Fatal(err)
+	}
+	last := put(t, pool, box, ada, Paid.With("P1"))
+	for name, list := range lists(box) {
+		if page, err := list(t.Context(), pool, ada, 0, 0); err != nil || len(page) != 1 || page[0].ID != last {
+			t.Errorf("%s = %+v, %v; want the notice %d", name, page, err, last)
+		}
+		if page, err := list(t.Context(), pool, ada, last, 0); err != nil || len(page) != 0 {
+			t.Errorf("%s before %d = %+v, %v; want none", name, last, page, err)
+		}
+	}
+}
+
+// Ids are bigint, so a table that outgrows integer still pages and relays.
+func TestIDsPastInteger(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	ctx := t.Context()
+	if _, err := pool.Exec(ctx, "alter table inbox alter column id restart with 5000000000"); err != nil {
+		t.Fatal(err)
+	}
+	put(t, pool, box, ada, Paid.With("P1"))
+	last := put(t, pool, box, ada, Paid.With("P2"))
+	for name, list := range lists(box) {
+		page, err := list(ctx, pool, ada, last, 0)
+		if err != nil || len(page) != 1 || page[0].Title != "Paid P1" {
+			t.Errorf("%s before %d = %+v, %v; want P1", name, last, page, err)
+		}
+	}
+
+	// One notice a call: the third goes round to the oldest, bounded by the
+	// notice the second looked at.
+	down := errors.New("no email today")
+	for i := range 3 {
+		_, err := box.Relay(ctx, pool, 1, func(context.Context, inbox.Receiver, messages.Channel, messages.Message) error {
+			return down
+		})
+		if !errors.Is(err, down) {
+			t.Errorf("Relay call %d = %v, want the send's error", i+1, err)
+		}
+	}
+}
+
+// Greeting renders with the lister's language in its title.
+var Greeting = inbox.Declare(inbox.Spec[string]{
+	Key:   "test.greeting",
+	Title: func(ctx context.Context, s string) string { return lang(ctx) + ": " + s },
+	Text:  func(ctx context.Context, s string) string { return "text " + s },
+	Link:  func(ctx context.Context, s string) string { return "/greetings/" + s },
+})
+
+type listFunc = func(context.Context, inbox.Querier, inbox.Receiver, int64, int) ([]inbox.Entry, error)
+
+// lists are the two ways to list, for what holds for both.
+func lists(b *inbox.Box) map[string]listFunc {
+	return map[string]listFunc{"List": b.List, "ListUnread": b.ListUnread}
+}
+
+func titles(list []inbox.Entry) string {
+	var out []string
+	for _, e := range list {
+		out = append(out, e.Title)
+	}
+	return strings.Join(out, ",")
+}
+
+// fill puts n notices for to, titled 1 to n, in one statement.
+func fill(t *testing.T, pool *pgxpool.Pool, to inbox.Receiver, n int) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), `insert into inbox (receiver_type, receiver_id, kind, data, at)
+		select $1, $2, 'test.note', to_jsonb(g::text), now() from generate_series(1, $3::int) g order by g`,
+		to.Type, to.ID, n); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestListUnreadLeavesOutTheRead(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	ctx := t.Context()
+	put(t, pool, box, ada, Note.With("a"))
+	b := put(t, pool, box, ada, Note.With("b"))
+	put(t, pool, box, ada, Note.With("c"))
+	d := put(t, pool, box, ada, Note.With("d"))
+	put(t, pool, box, bob, Note.With("bob's"))
+	put(t, pool, box, inbox.Receiver{Type: "staff", ID: ada.ID}, Note.With("the staff's"))
+	for _, id := range []int64{b, d} {
+		if err := box.MarkRead(ctx, pool, ada, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	page, err := box.ListUnread(ctx, pool, ada, 0, 0)
+	if err != nil || titles(page) != "c,a" {
+		t.Fatalf("ListUnread = %q, %v; want ada's unread notices newest first", titles(page), err)
+	}
+	for _, e := range page {
+		if e.Read() {
+			t.Errorf("entry %+v is read", e)
+		}
+	}
+	if n, err := box.Unread(ctx, pool, ada); err != nil || n != len(page) {
+		t.Errorf("Unread = %d, %v; ListUnread listed %d", n, err, len(page))
+	}
+	if all, err := box.List(ctx, pool, ada, 0, 0); err != nil || titles(all) != "d,c,b,a" {
+		t.Errorf("List = %q, %v; want the read ones too", titles(all), err)
+	}
+
+	if _, err := box.MarkAllRead(ctx, pool, ada); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := box.ListUnread(ctx, pool, ada, 0, 0); err != nil || len(page) != 0 {
+		t.Errorf("after MarkAllRead, ListUnread = %q, %v; want none", titles(page), err)
+	}
+	if page, err := box.ListUnread(ctx, pool, bob, 0, 0); err != nil || titles(page) != "bob's" {
+		t.Errorf("Bob's ListUnread = %q, %v", titles(page), err)
+	}
+	if _, err := box.Erase(ctx, pool, bob); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := box.ListUnread(ctx, pool, bob, 0, 0); err != nil || len(page) != 0 {
+		t.Errorf("after Erase, Bob's ListUnread = %q, %v; want none", titles(page), err)
+	}
+}
+
+// Read notices between the unread ones don't shorten a page.
+func TestListUnreadFillsItsPages(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	ctx := t.Context()
+	fill(t, pool, ada, 40)
+	if _, err := pool.Exec(ctx, "update inbox set read_at = now() where (data #>> '{}')::int % 5 <> 0"); err != nil {
+		t.Fatal(err)
+	}
+	var pages []string
+	for before := int64(0); len(pages) < 10; { // a page that repeats would go on for ever
+		page, err := box.ListUnread(ctx, pool, ada, before, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		pages = append(pages, titles(page))
+		before = page[len(page)-1].ID
+	}
+	if got := strings.Join(pages, " "); got != "40,35,30 25,20,15 10,5" {
+		t.Fatalf("pages = %q, want full pages of three", got)
+	}
+}
+
+// A reader opens notices while they page: the ones they mark, the page's last
+// among them, move no other notice in or out of the next page.
+func TestListUnreadPagesWhileReading(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	ctx := t.Context()
+	fill(t, pool, ada, 8)
+	first, err := box.ListUnread(ctx, pool, ada, 0, 3)
+	if err != nil || titles(first) != "8,7,6" {
+		t.Fatalf("first page = %q, %v", titles(first), err)
+	}
+	last := first[len(first)-1].ID
+	next, err := box.ListUnread(ctx, pool, ada, last, 1)
+	if err != nil || titles(next) != "5" {
+		t.Fatalf("after the first page = %q, %v", titles(next), err)
+	}
+	for _, id := range []int64{first[0].ID, last, next[0].ID} { // 8, 6 and, not yet listed, 5
+		if err := box.MarkRead(ctx, pool, ada, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, pool, box, ada, Note.With("new"))
+	second, err := box.ListUnread(ctx, pool, ada, last, 3)
+	if err != nil || titles(second) != "4,3,2" {
+		t.Fatalf("second page = %q, %v; want 4,3,2", titles(second), err)
+	}
+	third, err := box.ListUnread(ctx, pool, ada, second[2].ID, 3)
+	if err != nil || titles(third) != "1" {
+		t.Fatalf("third page = %q, %v; want 1", titles(third), err)
+	}
+}
+
+// While nothing is read the two lists are the same, whatever they're asked:
+// the page size, where it starts, the rendering, and a notice that can't be
+// rendered.
+func TestListUnreadIsList(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	fill(t, pool, ada, inbox.MaxLimit)
+	put(t, pool, box, ada, Greeting.With("hello"))
+	if _, err := pool.Exec(t.Context(), `insert into inbox (receiver_type, receiver_id, kind, data, at)
+		values ('customer', '1', 'test.gone', '{}', now()), ('customer', '1', 'test.note', '{"not":"a string"}', now())`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := in(t.Context(), "fr")
+	all, err := box.List(ctx, pool, ada, 0, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := all[2]; e.Title != "fr: hello" || e.Text != "text hello" || e.Link != "/greetings/hello" {
+		t.Fatalf("entry = %+v", e)
+	}
+	if all[0].Err == nil || !errors.Is(all[1].Err, inbox.ErrUnknownKind) {
+		t.Fatalf("Errs = %v, %v", all[0].Err, all[1].Err)
+	}
+	oldest := all[3].ID - inbox.MaxLimit + 1
+	for _, c := range []struct {
+		before int64
+		limit  int
+		want   int
+	}{
+		{0, 0, inbox.DefaultLimit},
+		{-1, -1, inbox.DefaultLimit},
+		{0, 1, 1},
+		{0, inbox.MaxLimit, inbox.MaxLimit},
+		{0, inbox.MaxLimit + 1, inbox.MaxLimit},
+		{all[0].ID, 2, 2},
+		{math.MaxInt64, 3, 3},
+		{oldest + 1, 5, 1},
+		{oldest, 5, 0},
+		{1, 5, 0},
+	} {
+		want, err := box.List(ctx, pool, ada, c.before, c.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := box.ListUnread(ctx, pool, ada, c.before, c.limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != c.want {
+			t.Errorf("before %d, limit %d: %d entries, want %d", c.before, c.limit, len(got), c.want)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("before %d, limit %d: ListUnread and List differ", c.before, c.limit)
+		}
+	}
+}
+
+func TestListsOfAnEmptyBox(t *testing.T) {
+	pool := db(t)
+	box := inbox.New()
+	put(t, pool, box, bob, Note.With("bob's"))
+	for name, list := range lists(box) {
+		if page, err := list(t.Context(), pool, ada, 0, 0); err != nil || page != nil {
+			t.Errorf("%s of an empty box = %+v, %v; want nil, nil", name, page, err)
+		}
+	}
+}
+
+func TestListsRefuse(t *testing.T) {
+	box := inbox.New()
+	for name, list := range lists(box) {
+		for _, r := range []inbox.Receiver{{}, {Type: "customer"}, {ID: "1"}, {Type: "cus\x85tomer", ID: "1"}, {Type: "customer", ID: strings.Repeat("9", 201)}} {
+			// Without a Querier: nothing is asked of the database.
+			if page, err := list(t.Context(), nil, r, 0, 0); !errors.Is(err, inbox.ErrReceiver) || page != nil {
+				t.Errorf("%s(%q) = %+v, %v; want ErrReceiver", name, r, page, err)
+			}
+		}
+	}
+}
+
+func TestListsReturnTheDatabasesError(t *testing.T) {
+	pool := db(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for name, list := range lists(inbox.New()) {
+		page, err := list(ctx, pool, ada, 0, 0)
+		if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "inbox: list: ") || page != nil {
+			t.Errorf("%s on a cancelled context = %+v, %v; want inbox: list: context canceled", name, page, err)
+		}
 	}
 }

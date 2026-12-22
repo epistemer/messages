@@ -116,3 +116,44 @@
   (copies identical, the skill changed with the API, release tags listed).
 - **Next:** update the skill in the same pull request as any public API
   change.
+
+## 2026-12-22: `inbox.Box.ListUnread` (A9, messages#26)
+
+- **Approved by you:** the API of messages#26 as proposed, `ListUnread` and
+  not an option on `List`.
+- **Landed:** `List` and `ListUnread` are one function; the only difference is
+  `and read_at is null` in the query, so order, paging, limits, rendering and
+  errors can't drift. Each rule's test was seen to fail with its line taken
+  out.
+- **The index, measured** (PostgreSQL 16, 50 a page, warm cache, one receiver
+  with 20 unread notices older than all their read ones, or scattered among
+  them): `inbox_receiver` serves the list in order and steps over the read
+  notices, so the time grows with how many of those it passes. 1,000 notices:
+  under 0.3 ms. 10,000: 1 to 3 ms. 100,000: 10 to 60 ms and about 3,300
+  buffers. When most are unread it is under 0.1 ms. The planner seldom picks
+  `inbox_unread`, which is what `Unread` counts with, because it doesn't hold
+  the order. `(receiver_type, receiver_id, id desc) where read_at is null`
+  would keep every one of these under 0.1 ms and could replace `inbox_unread`.
+- **Not done:** that index. An app copies `inbox.Schema` into a migration of
+  its own once, and the package has no way to hand a later change to an app
+  that already did, so `Schema` stays as it is. Worth a decision only if an
+  app's receivers keep tens of thousands of notices.
+- **Postmortem, ids past 2147483647:** found while writing the query.
+  - *What:* `List` failed on every page after the first, and `Relay` on going
+    round to the oldest notice, once ids passed that number. No app is known
+    to have reached it.
+  - *How it got in:* `$3 <= 0 or id < $3` reads as a bigint comparison, but
+    PostgreSQL types a parameter by its first use, and beside the literal that
+    is `integer`; pgx then refuses to encode a larger id. `Relay`'s
+    `$2 = 0 or id <= $2` copied the pattern in v0.1.1.
+  - *Why nothing caught it:* every test starts from an empty table, so its ids
+    are small, and Go's side is `int64` throughout.
+  - *What catches it now:* `TestIDsPastInteger` starts the table's ids at
+    5,000,000,000 and pages and relays there. The other queries were read for
+    the same pattern: none has it.
+- **Gemini Neon's review** (at 8eb79da) was clean but for one low finding,
+  fixed: the first page started below the largest bigint, so a notice with
+  exactly that id was left out, where the query before the fix returned it.
+  The page now goes up to an id and includes it. `TestTheLastID` holds it.
+- **Next:** tag `inbox/v0.2.0` on the merge commit
+  (with the tag in the skill's tag line and the changelog dated).

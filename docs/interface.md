@@ -754,6 +754,7 @@ func WithClock(now func() time.Time) Option
 
 func (b *Box) Put(ctx context.Context, tx pgx.Tx, to Receiver, n Notice) (int64, error)
 func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error)
+func (b *Box) ListUnread(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error) // A9
 func (b *Box) Unread(ctx context.Context, q Querier, to Receiver) (int, error)
 func (b *Box) MarkRead(ctx context.Context, q Querier, to Receiver, id int64) error
 func (b *Box) MarkAllRead(ctx context.Context, q Querier, to Receiver) (int64, error)
@@ -773,6 +774,10 @@ Rules:
    (from the newest when `before <= 0`), at most `limit` (50 for `<= 0`,
    capped at 500). Each is rendered with `ctx`, so in the lister's language.
    A notice that can't be rendered carries `Err` and doesn't fail the list.
+   `ListUnread` (A9) is the same with only the notices not marked read: the
+   query leaves the read ones out, so a page is full while enough unread
+   notices are left, and marking notices read between two pages, the one
+   `before` names too, neither repeats nor skips another.
 3. `MarkRead` keeps the first read time and returns `ErrNotFound` for an id
    the receiver doesn't hold. `MarkAllRead` and `Erase` return how many rows
    they changed.
@@ -882,3 +887,4 @@ Rules:
 | 2026-12-02 | **A6** (epistemer, neozp D13–D14, from Confab F58, F60 and F77; ADR 0007; v0.4.0, `messagesschema/v0.3.0`, `webpush/v0.2.0`, `authmessages/v0.2.0`): (1) `Message.WithSubject(id)`, `MaxSubject`, `ErrInvalidSubject`, `Record.Subject` and `Event.Subject`: an opaque tag the sender sets, stored in the record and copied to every Event; `authmessages` sets it to the user id (F58). (2) **`retry.max_age` bounds retries, counted from the first attempt, and never applies to a message nobody has tried** (F60): an outage longer than the age no longer fails what fell due meanwhile, untried; it replaces the rule that measured the age from `max(Send, NotBefore)` (ADR 0003, §6), a stored body without a first-attempt time (written before A6) that already has attempts keeps counting from its first due time. `NotAfter` stays the deadline for a message useless late. (3) The `messages.webpush` keys are no longer `Required()` in `messagesschema`, and `webpush.New` refuses an empty key or subscriber, naming it, so a deployment that sends push fails when it starts (F77). The outbox layout stays 1: `subject` and `first_attempt_at` are new optional protobuf fields, read as empty from an outbox written before. F42 (labels for authmessages' keys) waits for genx, and F64 (`Once`) is left to jobs. |
 | 2026-12-05 | **A7** (epistemer, neozp D16, from Confab F81; v0.5.0): `messages/dir` writes, beside each Email's `<id>.eml`, a decoded `<id>.txt` (header `To`, `Subject`, `Kind`, `Id`, a blank line, then the text exactly as sent), so a person can copy a mailed link from it: in the .eml a link is quoted-printable (`?token=3D...`, soft line breaks) and a token copied from it is invalid. The .eml is unchanged, the .txt has mode 0600 like the other files, an SMS keeps its exact-text .txt and nothing else, and a delivery rewrites both files (at-least-once). No exported name or signature changes. Development transport only. |
 | 2026-12-11 | **A8** (Claude, additive under neozp D19, from epistemer/neozp#27 and ZaynPay FN-19; [ADR 0008](adr/0008-inbox.md); `inbox/v0.1.0`): a new nested module, `messages/inbox`, an in-app inbox in the app's PostgreSQL (§9a). Nothing in the existing modules changes. epistemer can overturn any part. |
+| 2026-12-22 | **A9** (epistemer, from epistemer/messages#26; `inbox/v0.2.0`): `Box.ListUnread(ctx, q, to, before, limit) ([]Entry, error)` lists only the notices not marked read, with `List`'s order, paging, limits, rendering and errors (§9a rule 2). Chosen over an option on `List`, which would change the method's type for whoever keeps it in an interface. Additive: no existing signature and nothing in `Schema` changes. |
