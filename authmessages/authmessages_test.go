@@ -267,7 +267,7 @@ func TestAllEightKindsEnAndAr(t *testing.T) {
 		}
 	}
 
-	// Secret recipients must also be absent from raw bbolt bytes if only sent秘密 kinds.
+	// Secret recipients must also be absent from raw bbolt bytes if only secret kinds were sent.
 	secretMarkers = append(secretMarkers, "+201012345678", "+201087654321")
 
 	// Before Flush: verify notices are stored in bbolt (records + bodies) and secrets are absent from raw bbolt file bytes.
