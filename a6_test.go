@@ -93,7 +93,7 @@ func TestWithSubjectRefusesAnInvalidTag(t *testing.T) {
 			t.Errorf("%s: Send err = %v, want ErrInvalidSubject", name, err)
 		}
 	}
-	if _, err := m.Send(context.Background(), to, kind.With("x").WithSubject(strings.Repeat("é", MaxSubject/2))); err != nil {
+	if _, err := m.Send(context.Background(), to, kind.With("x").WithSubject(strings.Repeat("\u00e9", MaxSubject/2))); err != nil {
 		t.Errorf("a tag of exactly MaxSubject bytes: %v", err)
 	}
 }
