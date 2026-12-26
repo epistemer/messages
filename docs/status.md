@@ -39,8 +39,8 @@
 - epistemer created the repository and delegated ownership until
   `v1.0.0` on the terms of the other neozp packages
   ([ownership.md](ownership.md)).
-- Wrote [brief.md](brief.md) from Confab's outbox, auth's `Sender` and zp's
-  email, SMS and push code, read as a record of needs.
+- Wrote [brief.md](brief.md) from Confab's outbox, auth's `Sender` and
+  what an app that sends email, SMS and push needs.
 - Review 0001 (Gemini 4 Neon (High); Argon was cooling down): 17 findings,
   all answered. The main changes: secret messages never touch disk, the
   outbox has its own bbolt file, small configs per transport,
@@ -116,17 +116,17 @@
 
 ## 2026-12-11
 
-- Amendment A8 ([ADR 0008](adr/0008-inbox.md)), for epistemer/neozp#27 (ZaynPay FN-19): a nested module, `messages/inbox`, keeps notices in the app's PostgreSQL.
+- Amendment A8 ([ADR 0008](adr/0008-inbox.md)), for epistemer/neozp#27: a nested module, `messages/inbox`, keeps notices in the app's PostgreSQL.
   - Additive, so the package's call under neozp D19; epistemer can overturn any part.
   - A notice is put in the event's transaction and stored as kind and data, then rendered when listed, in the lister's language.
   - `Relay` sends a kind's other channels after commit through `messages.Send`, at least once, a failed channel kept for the next call.
   - Each rule's test was checked by breaking the code that keeps it: without `skip locked` two relays hand a channel over twice; without `coalesce` a second mark moves the read time; without the receiver in `MarkRead` one receiver marks another's; without clearing a channel it is sent again.
-  - Requires the released `messages v0.5.0`, so no replace. Next: tag `inbox/v0.1.0` (a tag push, from epistemer's local session), then ZaynPay moves its support inbox onto it.
+  - Requires the released `messages v0.5.0`, so no replace. Next: tag `inbox/v0.1.0` (a tag push, from epistemer's local session), then an app moves its inbox onto it.
 - Review: no cross-family review yet; Gemini (agy) can't be reached from this cloud session.
 
 ## 2026-12-12
 
-- Released `inbox/v0.1.0` (tag on the merge of #21). ZaynPay's support inbox runs on it (epistemer/zaynpay#23, then #30 for the tag), so P4 is done.
+- Released `inbox/v0.1.0` (tag on the merge of #21). An app's inbox runs on it, so P4 is done.
   - Waiting on you: nothing. A cross-family review of the inbox is still owed.
 
 ## 2026-12-14
