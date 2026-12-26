@@ -6,8 +6,7 @@
 > ([review 0001](reviews/0001-brief.md)). Decisions marked **epistemer**
 > were made by epistemer. Decisions marked **(Claude)** were settled while
 > writing this brief and can be overturned before the interface is locked.
-> Open questions (§11) each have a default. zp appears only as counts and
-> shapes.
+> Open questions (§11) each have a default.
 
 ## 0. How to use this brief
 
@@ -22,15 +21,13 @@ auth, handlers and ui. The module path is `github.com/epistemer/messages`.
 3. Write the design records from this brief: ADR 0001 from §§1–3,
    `docs/interface.md` from §§4–9 for epistemer to lock after the spikes
    (§12), and keep [roadmap.md](roadmap.md) current.
-4. zp is private and read-only. Keep its business and its providers' names
-   out of this repository. The examples use Confab or a toy shop.
+4. This repository is public: examples and tests use Confab or a toy shop,
+   never a private app's names or details.
 
-## 1. What zp and Confab teach
+## 1. What Confab teaches
 
-zp sends email over SMTP from six templ templates, sends SMS through two
-HTTP providers (with delayed sends and a call just for one-time codes), and
-sends push notifications through one push service. Each channel has its own
-interface and its own message type, and nothing is shared between them.
+An app that adds email, SMS and push one at a time ends up with an interface
+and a message type for each channel, and nothing shared between them.
 Confab, the neozp example app, has only a development outbox that writes
 auth's messages to files, because no package delivers anything.
 
@@ -43,7 +40,7 @@ The failure shapes this design has to make impossible:
 | Sending happens inside the request: a slow or down mail server slows or fails a sign-in, and a failure is lost | `Send` hands the message to a delivery loop and returns; the loop retries with backoff (§5) |
 | An unconfigured mail server silently falls back to the local `sendmail` | The transport is chosen by configuration, and a missing setting is an error at startup (§8) |
 | Phone numbers get a country prefix added by assumption | An SMS address must be E.164 (`^\+[1-9][0-9]{6,14}$`); anything else is refused at `Send` (§4) |
-| An invalid push token is logged with "remove it from your database", and nobody does | A transport says when an address is gone, and the app is told which one (§5.3) |
+| An invalid push token is only logged, and nobody removes it | A transport says when an address is gone, and the app is told which one (§5.3) |
 | One interface per channel, plus a special call for one-time codes | One message model across channels; a code is just data in a message (§4) |
 | Emails have an HTML body only | Every message has a text body; HTML is an optional extra for email (§6) |
 | Testing means sending a real email from a command | A transport that records, one that writes files for development, and a test clock (§7) |

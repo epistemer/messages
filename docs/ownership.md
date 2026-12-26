@@ -71,10 +71,9 @@ up where the last one stopped.
 
 - **v1.0.0 is your call.** It waits until Confab uses this package's whole
   surface with no open bug or contradiction finding against it (neozp D2).
-- **zp stays read-only and private.** It is read as a record of what the
-  package must do, and nothing of its business, providers or names enters
-  this repository. Counts and shapes are fine. zp's own issues are out of
-  scope, and moving zp onto neozp is out of neozp's scope.
+- **This repository is public.** Examples and tests use Confab or a toy shop,
+  never a private app's names or details. Moving an existing app onto neozp is
+  out of neozp's scope.
 - **Quotas.** agy uses your Gemini quota, and Claude's sessions have context
   limits. Batches of delegations check `agy_status` first.
 - **Safety checks still apply.** Claude leaves blocked git operations to you

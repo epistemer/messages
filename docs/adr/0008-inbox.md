@@ -2,8 +2,7 @@
 
 Status: decided by Claude on 2026-12-11 under neozp D19 (an additive change
 is the package's call); epistemer can overturn any part. Interface amendment
-A8. Asked for by [epistemer/neozp#27](https://github.com/epistemer/neozp/issues/27),
-from ZaynPay's FN-19.
+A8. Asked for by [epistemer/neozp#27](https://github.com/epistemer/neozp/issues/27).
 
 ## Need
 
