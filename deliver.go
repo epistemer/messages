@@ -32,7 +32,7 @@ func (m *Messages) Deliver(ctx context.Context, to Recipient, msg Message) error
 		err = ErrInvalidWindow
 	}
 	if err != nil {
-		if k := errors.KindOf(err); !errors.Is(err, ErrRender) && (k == errors.Invalid || k == errors.Conflict) {
+		if k := errors.KindOf(err); k == errors.Invalid || k == errors.Conflict {
 			return Permanent(err)
 		}
 		return err
