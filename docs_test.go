@@ -384,6 +384,50 @@ func Example_deliveryGuarantees() {
 	// stable Message-ID: true
 }
 
+func Example_deliver() {
+	db, tr, cfg, cleanup := openExampleEnv()
+	defer cleanup()
+
+	emailOut := messagestest.New()
+	m, err := messages.New(db, cfg, tr,
+		messages.WithTransport(messages.Email, emailOut),
+		messages.WithLogger(quietLogger()),
+	)
+	if err != nil {
+		panic(err)
+	}
+
+	mail := func() string {
+		err := m.Deliver(context.Background(), messages.Recipient{
+			Channel: messages.Email,
+			Address: "sara@confab.example",
+		}, OrderShipped.With(OrderShippedData{
+			OrderID:     "ORD-99",
+			TrackingURL: "https://confab.example/track/ORD-99",
+		}))
+		switch wait, _ := messages.RetryDelay(err); {
+		case err == nil:
+			return "sent"
+		case messages.IsPermanent(err):
+			return "not sent, and never will be" // in a job: jobs.Permanent(err)
+		case wait > 0:
+			return "again in " + wait.String() // in a job: jobs.RetryAfter(wait, err)
+		default:
+			return "try again" // in a job: return err
+		}
+	}
+
+	emailOut.Fail(messages.RetryAfter(time.Minute, errors.New("too many messages")))
+	fmt.Println(mail())
+	fmt.Println(mail())
+	emailOut.Fail(messages.Undeliverable(errors.New("no such user")))
+	fmt.Println(mail())
+	// Output:
+	// again in 1m0s
+	// sent
+	// not sent, and never will be
+}
+
 func Example_wire() {
 	db, tr, cfg, cleanup := openExampleEnv()
 	defer cleanup()

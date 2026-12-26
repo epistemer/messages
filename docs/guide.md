@@ -434,6 +434,69 @@ func Example_deliveryGuarantees() {
 }
 ```
 
+### When the caller must know: `Deliver`
+
+`Send` returns when the message is queued. A job that keeps a record ("sent", "not
+sent") needs the answer, and repeats by itself. For it, `Deliver` gives the message
+to the transport once, now, and returns what the transport said:
+
+```go
+func Example_deliver() {
+	db, tr, cfg, cleanup := openExampleEnv()
+	defer cleanup()
+
+	emailOut := messagestest.New()
+	m, err := messages.New(db, cfg, tr,
+		messages.WithTransport(messages.Email, emailOut),
+		messages.WithLogger(quietLogger()),
+	)
+	if err != nil {
+		panic(err)
+	}
+
+	mail := func() string {
+		err := m.Deliver(context.Background(), messages.Recipient{
+			Channel: messages.Email,
+			Address: "sara@confab.example",
+		}, OrderShipped.With(OrderShippedData{
+			OrderID:     "ORD-99",
+			TrackingURL: "https://confab.example/track/ORD-99",
+		}))
+		switch wait, _ := messages.RetryDelay(err); {
+		case err == nil:
+			return "sent"
+		case messages.IsPermanent(err):
+			return "not sent, and never will be" // in a job: jobs.Permanent(err)
+		case wait > 0:
+			return "again in " + wait.String() // in a job: jobs.RetryAfter(wait, err)
+		default:
+			return "try again" // in a job: return err
+		}
+	}
+
+	emailOut.Fail(messages.RetryAfter(time.Minute, errors.New("too many messages")))
+	fmt.Println(mail())
+	fmt.Println(mail())
+	emailOut.Fail(messages.Undeliverable(errors.New("no such user")))
+	fmt.Println(mail())
+	// Output:
+	// again in 1m0s
+	// sent
+	// not sent, and never will be
+}
+```
+
+- Nothing is stored, for a `Secret` kind or any other: no `Record`, no retry, and
+  no `Event`, so remove a dead address yourself when `messages.IsUndeliverable(err)`.
+- If the answer is lost the message may have arrived, and the next call sends
+  another one with a new `Envelope.ID`. Use it for messages that may come twice.
+- Never call it in a web request that answers the public, or in a transaction: a
+  mail server may take the whole `attempt_timeout`.
+- The error may hold the address: the provider wrote it. A job's `LastError` is
+  shown to staff.
+- For auth's own messages, give the job a Sender made with
+  `authmessages.WithDeliver()`.
+
 ### Upgrading an outbox from v0.2
 
 The outbox stores protobuf records, with a layout version in the `meta`
