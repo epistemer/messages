@@ -24,8 +24,9 @@ type Links struct {
 type Locale func(ctx context.Context, u auth.UserID) (string, error)
 
 type options struct {
-	locale Locale
-	title  i18n.Ter
+	locale  Locale
+	title   i18n.Ter
+	deliver bool
 }
 
 // Option configures an auth.Sender at New.
@@ -42,6 +43,18 @@ func WithLocale(l Locale) Option {
 func WithTitle(t i18n.Ter) Option {
 	return func(o *options) {
 		o.title = t
+	}
+}
+
+// WithDeliver makes the Sender give each message to its transport at once with messages.Deliver, and Send return what
+// the transport said, marks included. Nothing is queued or tried again, so it is for a Sender used inside a job, which
+// repeats by itself and has a record to change when the message can't be sent.
+//
+// Don't give such a Sender to an auth that answers the public: how long Send takes, and its error, would tell a stranger
+// whether an address has an account.
+func WithDeliver() Option {
+	return func(o *options) {
+		o.deliver = true
 	}
 }
 
@@ -179,13 +192,13 @@ var (
 )
 
 type sender struct {
-	m      *messages.Messages
+	send   func(context.Context, messages.Recipient, messages.Message) error
 	links  Links
 	locale Locale
 	title  i18n.Ter
 }
 
-// New returns an auth.Sender that renders and queues auth's eight message kinds through m.
+// New returns an auth.Sender that renders and queues auth's eight message kinds through m (or, WithDeliver, delivers them).
 // It fails with an error if m is nil.
 func New(m *messages.Messages, links Links, opts ...Option) (auth.Sender, error) {
 	if m == nil {
@@ -197,8 +210,15 @@ func New(m *messages.Messages, links Links, opts ...Option) (auth.Sender, error)
 			opt(&o)
 		}
 	}
+	send := func(ctx context.Context, to messages.Recipient, msg messages.Message) error {
+		_, err := m.Send(ctx, to, msg)
+		return err
+	}
+	if o.deliver {
+		send = m.Deliver
+	}
 	return &sender{
-		m:      m,
+		send:   send,
 		links:  links,
 		locale: o.locale,
 		title:  o.title,
@@ -281,11 +301,10 @@ func (s *sender) Send(ctx context.Context, am auth.Message) error {
 	// user id that fails the tag's rules (too long, not printable) sends
 	// untagged: the code or link must still reach its owner.
 	if am.User != "" {
-		_, err = s.m.Send(ctx, to, msg.WithSubject(string(am.User)))
+		err = s.send(ctx, to, msg.WithSubject(string(am.User)))
 		if !stderrors.Is(err, messages.ErrInvalidSubject) {
 			return err
 		}
 	}
-	_, err = s.m.Send(ctx, to, msg)
-	return err
+	return s.send(ctx, to, msg)
 }
