@@ -1,14 +1,14 @@
 ---
 name: messages
-description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and Web Push notifications rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
+description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and Web Push notifications rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
 ---
 
 # Using messages
 
-Written for **messages v0.5.0** (2026-12-05; A7: `messages/dir` writes a
-decoded `<id>.txt` beside each `.eml`), with `messagesschema/v0.3.0`,
-`webpush/v0.2.0` and `authmessages/v0.2.0` (tagged with v0.4.0, A6:
-`WithSubject`, retry age from the first attempt, optional push keys) and
+Written for **messages v0.6.0** (A10: `Deliver`; A7, v0.5.0: `messages/dir`
+writes a decoded `<id>.txt` beside each `.eml`), with `authmessages/v0.3.0` (A10:
+`WithDeliver`), `messagesschema/v0.3.0` and `webpush/v0.2.0` (A6: `WithSubject`,
+retry age from the first attempt, optional push keys) and
 `inbox/v0.2.0` (2026-12-22; A9: `Box.ListUnread`), alongside `cfgx`, `i18n`,
 `errors`, and `auth`. Look at the version in the app's `go.mod`; if it's
 newer, read the repo's `CHANGELOG.md`. The source is
@@ -17,7 +17,7 @@ contract (locked, amendments in §12) and `docs/guide.md` has task-oriented
 examples. Load the `i18n`, `cfgx`, and `errors` skills too, and `auth` when
 wiring `authmessages`.
 
-Release tags this skill is written for: `v0.5.0`, `authmessages/v0.2.0`, `inbox/v0.1.1`, `inbox/v0.2.0`, `messagesschema/v0.3.0`, `webpush/v0.2.0`.
+Release tags this skill is written for: `v0.5.0`, `v0.6.0`, `authmessages/v0.2.0`, `authmessages/v0.3.0`, `inbox/v0.1.1`, `inbox/v0.2.0`, `messagesschema/v0.3.0`, `webpush/v0.2.0`.
 
 ## The model
 
@@ -146,6 +146,36 @@ id, err := m.Send(ctx, messages.Recipient{
   `Cancelled`, `Lost`). `m.Cancel(ctx, id)` withdraws an unclaimed `Queued`
   message. `m.Compact(dst)` compacts the outbox into another `*bbolt.DB` to
   reclaim freed pages holding deleted bodies.
+
+## Knowing how it went: `Deliver`
+
+`Send` returns once the message is queued. A job whose record must say "sent" or
+"not sent" calls `Deliver`, which gives the message to the transport once, now, and
+returns its answer. The job does the repeating:
+
+```go
+err := m.Deliver(ctx, to, LinkMail.With(data).NotAfter(expires))
+switch wait, limited := messages.RetryDelay(err); {
+case messages.IsPermanent(err): // also Undeliverable, a bad address, a NotAfter that has passed
+	return jobs.Permanent(err)
+case limited:
+	return jobs.RetryAfter(wait, err)
+}
+return err // nil: sent
+```
+
+- Nothing is stored, `Secret` or not: no `ID`, `Record`, retry or `Event`. Remove a
+  dead address yourself on `messages.IsUndeliverable(err)`.
+- `ErrNoTransport` and `ErrRender` are not `Permanent`. A `NotBefore` still ahead is
+  `ErrInvalidWindow`: the job has the schedule.
+- A lost answer means the next call may send a second one, with a new
+  `Envelope.ID`: only for messages that may come twice.
+- Not in a request that answers the public and not in a transaction: it can take the
+  whole `attempt_timeout`. Everything that needn't know the answer calls `Send`.
+- Auth's messages from inside a job: `authmessages.New(m, links,
+  authmessages.WithDeliver())`, off by default. **Never use it for sign-in or
+  recovery pages**: the longer wait would tell a stranger which addresses have an
+  account. Give the job a Sender, and an auth, of its own.
 
 ## Secrets
 

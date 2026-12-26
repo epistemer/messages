@@ -1,5 +1,24 @@
 # Status
 
+## 2026-12-26: `Deliver`, for a caller that must know (A10)
+
+- **Asked by you:** mails are asynchronous work for jobs, and the record in the
+  database has to show when one never went. You locked `Deliver` the same day.
+- **Landed** (pull request, not merged): `Messages.Deliver`. `Send`'s checks and
+  rendering moved into one function that both call; what `Send` does is unchanged.
+- **Decided for you (defaults):**
+  - A message refused before it is sent comes back `Permanent` when repeating it
+    changes nothing, so a job stops at once.
+  - No record and no Event: the caller has the answer, and two answers could
+    disagree.
+- **Locked by you too, the same day:** `authmessages.WithDeliver()`, off by
+  default. Without it a job can't send auth's own messages, such as a recovery
+  link, and learn how it went. Sign-in and recovery pages must never use it.
+- **Next:** the review by the other model family, the merge, the tag `v0.6.0`; then
+  `authmessages/go.mod` moves from this branch's commit to it, and
+  `authmessages/v0.3.0` is tagged.
+- **Waiting on you:** nothing.
+
 ## 2026-12-22: no Arabic written in the repository
 
 - **Asked by you:** no Arabic letter in the code, and the English written
