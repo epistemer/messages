@@ -48,10 +48,10 @@ func WithTitle(t i18n.Ter) Option {
 
 // WithDeliver makes the Sender give each message to its transport at once with messages.Deliver, and Send return what
 // the transport said, marks included. Nothing is queued or tried again, so it is for a Sender used inside a job, which
-// repeats by itself and has a record to change when the message can't be sent.
+// repeats by itself and has a record to change when the message can't be sent. It is off by default.
 //
-// Don't give such a Sender to an auth that answers the public: how long Send takes, and its error, would tell a stranger
-// whether an address has an account.
+// Never use it for sign-in or recovery pages, or any other auth that answers the public: how long Send takes, and its
+// error, would tell a stranger which addresses have an account.
 func WithDeliver() Option {
 	return func(o *options) {
 		o.deliver = true

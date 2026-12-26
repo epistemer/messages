@@ -11,8 +11,9 @@
     changes nothing, so a job stops at once.
   - No record and no Event: the caller has the answer, and two answers could
     disagree.
-  - `authmessages.WithDeliver()`, which you haven't seen: without it a job can't
-    send auth's own messages, such as a recovery link, and learn how it went.
+- **Locked by you too, the same day:** `authmessages.WithDeliver()`, off by
+  default. Without it a job can't send auth's own messages, such as a recovery
+  link, and learn how it went. Sign-in and recovery pages must never use it.
 - **Next:** the review by the other model family, the merge, the tag `v0.6.0`; then
   `authmessages/go.mod` moves from this branch's commit to it, and
   `authmessages/v0.3.0` is tagged.

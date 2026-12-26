@@ -173,8 +173,9 @@ return err // nil: sent
 - Not in a request that answers the public and not in a transaction: it can take the
   whole `attempt_timeout`. Everything that needn't know the answer calls `Send`.
 - Auth's messages from inside a job: `authmessages.New(m, links,
-  authmessages.WithDeliver())`. Never for the auth that serves the sign-in and
-  recovery pages, where the wait would tell a stranger which addresses have accounts.
+  authmessages.WithDeliver())`, off by default. **Never use it for sign-in or
+  recovery pages**: the longer wait would tell a stranger which addresses have an
+  account. Give the job a Sender, and an auth, of its own.
 
 ## Secrets
 

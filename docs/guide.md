@@ -495,7 +495,8 @@ func Example_deliver() {
 - The error may hold the address: the provider wrote it. A job's `LastError` is
   shown to staff.
 - For auth's own messages, give the job a Sender made with
-  `authmessages.WithDeliver()`.
+  `authmessages.WithDeliver()`. Never use that Sender for sign-in or recovery
+  pages: the longer wait would tell a stranger which addresses have an account.
 
 ### Upgrading an outbox from v0.2
 
