@@ -1,5 +1,16 @@
 # Status
 
+## 2026-12-27: `authmessages` on v0.6.0
+
+- **Landed:** `v0.6.0` is tagged, so `authmessages/go.mod` names it instead of a
+  branch's commit. The skill's job asks `wait > 0`, as the guide does: a transport may
+  say "again" with no time.
+- **A test failed by chance:** `TestDeliverReturnsTheAnswer` looked for `550` in the
+  log, to see that the transport's words aren't there, and a message's random ID had
+  those digits (about 3 runs in 100). It looks for the words now. A test that wants
+  something absent has to name what no random part can hold.
+- **Next:** the merge, then the tag `authmessages/v0.3.0`.
+
 ## 2026-12-26: `Deliver`, for a caller that must know (A10)
 
 - **Asked by you:** mails are asynchronous work for jobs, and the record in the

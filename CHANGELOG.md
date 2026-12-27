@@ -5,7 +5,7 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased: v0.6.0, authmessages/v0.3.0]
+## [v0.6.0, authmessages/v0.3.0] - 2026-12-27
 
 Amendment A10.
 
