@@ -1,5 +1,17 @@
 # Status
 
+## 2026-12-27: the review of `Deliver` (A10)
+
+- **Reviewed** by Gemini Neon (High): nothing held the release of v0.6.0, and four
+  points were left for later. Three are true and fixed, each with a test that
+  failed before. No message was lost or sent twice by them.
+- **Not changed:** the skill's example passes a wait of zero to `jobs.RetryAfter`.
+  That is right: jobs takes the later of the wait and its own backoff.
+- **How they got in:** `Deliver` judged both ends of the window before rendering, and
+  a template may take a while. Why nothing caught it: every message in the tests
+  rendered at once. One now takes a minute.
+- **Next:** the other family's look, the merge, then a patch release of each.
+
 ## 2026-12-26: `Deliver`, for a caller that must know (A10)
 
 - **Asked by you:** mails are asynchronous work for jobs, and the record in the

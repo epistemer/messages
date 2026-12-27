@@ -27,10 +27,10 @@ import (
 //
 // The error may hold what the provider wrote, the address included; the log lines don't.
 func (m *Messages) Deliver(ctx context.Context, to Recipient, msg Message) error {
-	env, now, err := m.prepare(ctx, to, msg)
-	if err == nil && msg.scheduledNotBefore().After(now) {
-		err = ErrInvalidWindow
+	if msg.scheduledNotBefore().After(m.now()) {
+		return Permanent(ErrInvalidWindow)
 	}
+	env, _, err := m.prepare(ctx, to, msg)
 	if err != nil {
 		if k := errors.KindOf(err); k == errors.Invalid || k == errors.Conflict {
 			return Permanent(err)
@@ -44,7 +44,11 @@ func (m *Messages) Deliver(ctx context.Context, to Recipient, msg Message) error
 
 	timeout := m.cfg.MessagesAttemptTimeout()
 	if !env.NotAfter.IsZero() {
-		timeout = min(timeout, env.NotAfter.Sub(m.now()))
+		left := env.NotAfter.Sub(m.now())
+		if left <= 0 { // it passed while the message was rendered
+			return Permanent(ErrInvalidWindow)
+		}
+		timeout = min(timeout, left)
 	}
 	dctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

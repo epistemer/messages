@@ -38,6 +38,11 @@ var (
 			return RendererFunc(func(context.Context, io.Writer) error { return nil })
 		},
 	})
+	deliverSlow = Declare(Spec[func()]{
+		Key: "test.deliver.slow", Channels: Email,
+		Subject: func(_ context.Context, meanwhile func()) string { meanwhile(); return "Your order" },
+		Text:    func(context.Context, func()) string { return "x" },
+	})
 )
 
 var ada = Recipient{Channel: Email, Address: "ada@shop.example", Name: "Ada"}
@@ -214,6 +219,24 @@ func TestDeliverRefusals(t *testing.T) {
 	// NotBefore that has passed is no obstacle.
 	if err := f.m.Deliver(ctx, ada, deliverNotice.With("x").NotBefore(now)); err != nil {
 		t.Errorf("NotBefore now: %v", err)
+	}
+}
+
+// The window is judged when it matters: a NotBefore still ahead before anything is rendered, and a NotAfter again
+// when the message is about to be sent.
+func TestDeliverWindow(t *testing.T) {
+	f := newDeliverFixture(t)
+	rendered := false
+	err := f.m.Deliver(context.Background(), ada, deliverSlow.With(func() { rendered = true }).NotBefore(f.clock.Now().Add(time.Second)))
+	if !errors.Is(err, ErrInvalidWindow) || !IsPermanent(err) || rendered {
+		t.Errorf("too early: %v, permanent %v, rendered %v", err, IsPermanent(err), rendered)
+	}
+	err = f.m.Deliver(context.Background(), ada, deliverSlow.With(func() { f.clock.Advance(time.Minute) }).NotAfter(f.clock.Now().Add(time.Second)))
+	if !errors.Is(err, ErrInvalidWindow) || !IsPermanent(err) {
+		t.Errorf("too late once rendered: %v, permanent %v", err, IsPermanent(err))
+	}
+	if len(f.got) != 0 {
+		t.Errorf("sent %d", len(f.got))
 	}
 }
 

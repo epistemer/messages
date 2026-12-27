@@ -232,7 +232,7 @@ func mapChannel(ch auth.Channel) (messages.Channel, error) {
 	case auth.ChannelSMS:
 		return messages.SMS, nil
 	default:
-		return 0, fmt.Errorf("authmessages: unknown auth.Channel %d", ch)
+		return 0, messages.Permanent(fmt.Errorf("authmessages: unknown auth.Channel %d", ch))
 	}
 }
 
@@ -288,7 +288,7 @@ func (s *sender) Send(ctx context.Context, am auth.Message) error {
 	case auth.MsgFactorRemoved:
 		msg = factorRemovedKind.With(noticeData{title: s.title})
 	default:
-		return fmt.Errorf("authmessages: unknown auth.MessageKind %d", am.Kind)
+		return messages.Permanent(fmt.Errorf("authmessages: unknown auth.MessageKind %d", am.Kind))
 	}
 
 	to := messages.Recipient{
