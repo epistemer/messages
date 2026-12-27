@@ -5,6 +5,18 @@ All notable changes to this module and its nested modules (`webpush`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased: v0.6.0, authmessages/v0.3.0]
+
+Amendment A10.
+
+### Added
+- `Messages.Deliver(ctx, to, msg) error` gives a message to its transport once,
+  now, and returns what the transport said, with its marks (`IsPermanent`,
+  `IsUndeliverable`, `RetryDelay`). Nothing is stored. It is for a job whose own
+  record says whether the message went; everything else keeps calling `Send`.
+- `authmessages.WithDeliver()`: an `auth.Sender` that delivers this way, for use
+  inside a job.
+
 ## [inbox/v0.2.0] - 2026-12-22
 
 A release of `messages/inbox`; the root and the other nested modules

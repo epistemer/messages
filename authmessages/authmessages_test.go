@@ -733,3 +733,59 @@ func TestUserIDIsTheMessagesSubject(t *testing.T) {
 		t.Errorf("event subjects = %v, want the user id for u-ada and none for the id that fails the tag rules", subjects)
 	}
 }
+
+// WithDeliver's Sender waits for the transport and returns its answer; the other
+// one queues, and learns nothing of it.
+func TestWithDeliver(t *testing.T) {
+	now := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	db, err := bbolt.Open(filepath.Join(t.TempDir(), "outbox.db"), 0o600, &bbolt.Options{Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	var got []messages.Envelope
+	var answer error
+	m, err := messages.New(db, testConfig{}, nil,
+		messages.WithClock(func() time.Time { return now }),
+		messages.WithTransport(messages.Email, messages.TransportFunc(func(_ context.Context, e messages.Envelope) error {
+			got = append(got, e)
+			return answer
+		})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	links := authmessages.Links{Recovery: func(_ context.Context, token string) (string, error) {
+		return "https://shop.example/recover?token=" + token, nil
+	}}
+	waits, err := authmessages.New(m, links, authmessages.WithDeliver())
+	if err != nil {
+		t.Fatal(err)
+	}
+	am := auth.Message{Kind: auth.MsgRecoveryLink, Channel: auth.ChannelEmail, To: "ada@shop.example", User: "u-ada", Token: "t-1", Expires: now.Add(time.Hour)}
+	if err := waits.Send(t.Context(), am); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !strings.Contains(got[0].Text, "token=t-1") {
+		t.Fatalf("delivered %+v", got)
+	}
+	gone := errors.New("no such mailbox")
+	answer = messages.Undeliverable(gone)
+	if err := waits.Send(t.Context(), am); !errors.Is(err, gone) || !messages.IsUndeliverable(err) {
+		t.Errorf("Send = %v, want the transport's answer", err)
+	}
+	// A user id that can't be a tag still sends, once.
+	answer, got = nil, nil
+	am.User = auth.UserID(strings.Repeat("u", messages.MaxSubject+1))
+	if err := waits.Send(t.Context(), am); err != nil || len(got) != 1 {
+		t.Errorf("Send with a long user id = %v, %d envelopes", err, len(got))
+	}
+
+	queues, err := authmessages.New(m, links)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, got = messages.Undeliverable(gone), nil
+	if err := queues.Send(t.Context(), am); err != nil || len(got) != 0 {
+		t.Errorf("the queueing Sender = %v, %d envelopes before Flush", err, len(got))
+	}
+}

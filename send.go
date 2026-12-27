@@ -258,111 +258,19 @@ func (m *Messages) notify(ch Channel) {
 // a Secret message in memory), wakes the channel worker, and returns the assigned ID without waiting for delivery.
 // It must not be called inside an open write transaction on the outbox's bbolt.DB.
 func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, error) {
-	if !to.Channel.isSingle() || msg.allowedChannels()&to.Channel == 0 {
-		return "", ErrChannelNotAllowed
-	}
-	if tr, ok := m.transports[to.Channel]; !ok || tr == nil {
-		return "", ErrNoTransport
-	}
-
-	tok := msg.kindIdentity()
-	key := msg.kindKey()
-	if tok == nil || key == "" {
-		return "", ErrChannelNotAllowed
-	}
-	m.mu.Lock()
-	if existing, ok := m.kinds[key]; ok && existing != tok {
-		m.mu.Unlock()
-		return "", ErrDuplicateKind
-	} else if !ok {
-		m.kinds[key] = tok
-	}
-	m.mu.Unlock()
-
-	fromAddr := m.cfg.MessagesEmailFromAddress()
-	fromName := m.cfg.MessagesEmailFromName()
-	if hasControlChar(to.Address) || hasControlChar(to.Name) || hasControlChar(fromAddr) || hasControlChar(fromName) || hasControlChar(m.cfg.MessagesEmailDomain()) {
-		return "", ErrControlChar
-	}
-	if err := validateAddress(to.Channel, to.Address); err != nil {
-		return "", err
-	}
-
-	now := m.now()
-	notBefore := msg.scheduledNotBefore()
-	notAfter := msg.scheduledNotAfter()
-	if err := checkSubject(msg.subjectTag()); err != nil {
-		return "", err
-	}
-	if msg.isSecret() && notAfter.IsZero() {
-		return "", ErrMissingDeadline
-	}
-	if !notAfter.IsZero() {
-		if !notAfter.After(now) {
-			return "", ErrInvalidWindow
-		}
-		if !notBefore.IsZero() && !notAfter.After(notBefore) {
-			return "", ErrInvalidWindow
-		}
-	}
-
-	rctx := ctx
-	if m.tr != nil {
-		rctx = i18n.WithContext(ctx, m.tr, m.tr.Match(to.Locale))
-	}
-	subject, text, htmlBody, data, err := msg.renderParts(rctx, to.Channel)
+	env, now, err := m.prepare(ctx, to, msg)
 	if err != nil {
 		return "", err
 	}
-	if hasControlChar(subject) {
-		return "", ErrControlChar
-	}
-
-	size := len(subject) + len(text) + len(htmlBody)
-	for dk, dv := range data {
-		size += len(dk) + len(dv)
-	}
-	if size > m.cfg.MessagesMaxSize() {
-		return "", ErrTooLarge
-	}
-
-	id, err := newID()
-	if err != nil {
-		return "", err
-	}
-
-	var (
-		messageID string
-		from      Sender
-	)
-	if to.Channel == Email {
-		from = Sender{
-			Address: fromAddr,
-			Name:    fromName,
-		}
-		messageID = "<" + string(id) + "@" + m.emailDomain(fromAddr) + ">"
-	}
+	id := env.ID
 
 	firstDue := now
-	if notBefore.After(now) {
-		firstDue = notBefore
-	}
-
-	env := Envelope{
-		ID:        id,
-		MessageID: messageID,
-		Kind:      key,
-		From:      from,
-		To:        to,
-		Subject:   subject,
-		Text:      text,
-		HTML:      htmlBody,
-		Data:      data,
-		NotAfter:  notAfter,
+	if msg.scheduledNotBefore().After(now) {
+		firstDue = msg.scheduledNotBefore()
 	}
 	rec := Record{
 		ID:       id,
-		Kind:     key,
+		Kind:     env.Kind,
 		Channel:  to.Channel,
 		State:    Queued,
 		Attempts: 0,
@@ -374,7 +282,7 @@ func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, err
 		Envelope:   env,
 		FirstDueAt: firstDue,
 		NextDueAt:  firstDue,
-		NotAfter:   notAfter,
+		NotAfter:   env.NotAfter,
 	}
 
 	if msg.isSecret() {
@@ -412,6 +320,109 @@ func (m *Messages) Send(ctx context.Context, to Recipient, msg Message) (ID, err
 
 	m.notify(to.Channel)
 	return id, nil
+}
+
+// prepare checks to and msg, renders msg in to.Locale, and returns the envelope with its new ID, and the time it
+// went by. Nothing is stored or sent.
+func (m *Messages) prepare(ctx context.Context, to Recipient, msg Message) (Envelope, time.Time, error) {
+	fail := func(err error) (Envelope, time.Time, error) { return Envelope{}, time.Time{}, err }
+	if !to.Channel.isSingle() || msg.allowedChannels()&to.Channel == 0 {
+		return fail(ErrChannelNotAllowed)
+	}
+	if tr, ok := m.transports[to.Channel]; !ok || tr == nil {
+		return fail(ErrNoTransport)
+	}
+
+	tok := msg.kindIdentity()
+	key := msg.kindKey()
+	if tok == nil || key == "" {
+		return fail(ErrChannelNotAllowed)
+	}
+	m.mu.Lock()
+	if existing, ok := m.kinds[key]; ok && existing != tok {
+		m.mu.Unlock()
+		return fail(ErrDuplicateKind)
+	} else if !ok {
+		m.kinds[key] = tok
+	}
+	m.mu.Unlock()
+
+	fromAddr := m.cfg.MessagesEmailFromAddress()
+	fromName := m.cfg.MessagesEmailFromName()
+	if hasControlChar(to.Address) || hasControlChar(to.Name) || hasControlChar(fromAddr) || hasControlChar(fromName) || hasControlChar(m.cfg.MessagesEmailDomain()) {
+		return fail(ErrControlChar)
+	}
+	if err := validateAddress(to.Channel, to.Address); err != nil {
+		return fail(err)
+	}
+
+	now := m.now()
+	notBefore := msg.scheduledNotBefore()
+	notAfter := msg.scheduledNotAfter()
+	if err := checkSubject(msg.subjectTag()); err != nil {
+		return fail(err)
+	}
+	if msg.isSecret() && notAfter.IsZero() {
+		return fail(ErrMissingDeadline)
+	}
+	if !notAfter.IsZero() {
+		if !notAfter.After(now) {
+			return fail(ErrInvalidWindow)
+		}
+		if !notBefore.IsZero() && !notAfter.After(notBefore) {
+			return fail(ErrInvalidWindow)
+		}
+	}
+
+	rctx := ctx
+	if m.tr != nil {
+		rctx = i18n.WithContext(ctx, m.tr, m.tr.Match(to.Locale))
+	}
+	subject, text, htmlBody, data, err := msg.renderParts(rctx, to.Channel)
+	if err != nil {
+		return fail(err)
+	}
+	if hasControlChar(subject) {
+		return fail(ErrControlChar)
+	}
+
+	size := len(subject) + len(text) + len(htmlBody)
+	for dk, dv := range data {
+		size += len(dk) + len(dv)
+	}
+	if size > m.cfg.MessagesMaxSize() {
+		return fail(ErrTooLarge)
+	}
+
+	id, err := newID()
+	if err != nil {
+		return fail(err)
+	}
+
+	var (
+		messageID string
+		from      Sender
+	)
+	if to.Channel == Email {
+		from = Sender{
+			Address: fromAddr,
+			Name:    fromName,
+		}
+		messageID = "<" + string(id) + "@" + m.emailDomain(fromAddr) + ">"
+	}
+
+	return Envelope{
+		ID:        id,
+		MessageID: messageID,
+		Kind:      key,
+		From:      from,
+		To:        to,
+		Subject:   subject,
+		Text:      text,
+		HTML:      htmlBody,
+		Data:      data,
+		NotAfter:  notAfter,
+	}, now, nil
 }
 
 // Each calls Send for each recipient in recipients in order, returning all assigned IDs and errors.Join of any failures (ADR 0005).
