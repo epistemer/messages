@@ -155,10 +155,10 @@ returns its answer. The job does the repeating:
 
 ```go
 err := m.Deliver(ctx, to, LinkMail.With(data).NotAfter(expires))
-switch wait, limited := messages.RetryDelay(err); {
+switch wait, _ := messages.RetryDelay(err); {
 case messages.IsPermanent(err): // also Undeliverable, a bad address, a NotAfter that has passed
 	return jobs.Permanent(err)
-case limited:
+case wait > 0:
 	return jobs.RetryAfter(wait, err)
 }
 return err // nil: sent
