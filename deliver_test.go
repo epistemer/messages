@@ -168,7 +168,7 @@ func TestDeliverReturnsTheAnswer(t *testing.T) {
 				t.Errorf("%d attempts", len(f.got))
 			}
 			f.nothingKept(t)
-			if l := f.log.String(); strings.Contains(l, ada.Address) || strings.Contains(l, "550") || !strings.Contains(l, "messages: delivery failed") {
+			if l := f.log.String(); strings.Contains(l, ada.Address) || strings.Contains(l, "no such user") || !strings.Contains(l, "messages: delivery failed") {
 				t.Errorf("log: %s", l)
 			}
 		})

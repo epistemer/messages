@@ -5,12 +5,24 @@
 - **Reviewed** by Gemini Neon (High): nothing held the release of v0.6.0, and four
   points were left for later. Three are true and fixed, each with a test that
   failed before. No message was lost or sent twice by them.
-- **Not changed:** the skill's example passes a wait of zero to `jobs.RetryAfter`.
-  That is right: jobs takes the later of the wait and its own backoff.
+- **The fourth was no fault:** the skill's example passed a wait of zero to
+  `jobs.RetryAfter`, which takes the later of the wait and its own backoff. #33 made
+  it `wait > 0` all the same, as in the guide.
 - **How they got in:** `Deliver` judged both ends of the window before rendering, and
   a template may take a while. Why nothing caught it: every message in the tests
   rendered at once. One now takes a minute.
 - **Next:** the other family's look, the merge, then a patch release of each.
+
+## 2026-12-27: `authmessages` on v0.6.0
+
+- **Landed:** `v0.6.0` is tagged, so `authmessages/go.mod` names it instead of a
+  branch's commit. The skill's job asks `wait > 0`, as the guide does: a transport may
+  say "again" with no time.
+- **A test failed by chance:** `TestDeliverReturnsTheAnswer` looked for `550` in the
+  log, to see that the transport's words aren't there, and a message's random ID had
+  those digits (about 3 runs in 100). It looks for the words now. A test that wants
+  something absent has to name what no random part can hold.
+- **Next:** the merge, then the tag `authmessages/v0.3.0`.
 
 ## 2026-12-26: `Deliver`, for a caller that must know (A10)
 

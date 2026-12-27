@@ -15,7 +15,7 @@ All notable changes to this module and its nested modules (`webpush`,
 - `authmessages`: a kind or channel of auth's that this version doesn't know is
   `Permanent`, so a job doesn't try it until its attempts are spent.
 
-## [Unreleased: v0.6.0, authmessages/v0.3.0]
+## [v0.6.0, authmessages/v0.3.0] - 2026-12-27
 
 Amendment A10.
 
