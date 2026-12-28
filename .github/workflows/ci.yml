@@ -47,24 +47,24 @@ jobs:
       - name: Build
         run: |
           go build ./...
-          for d in webpush messagesschema authmessages inbox; do (cd $d && go build ./...) || exit 1; done
+          for d in webpush fcm messagesschema authmessages inbox; do (cd $d && go build ./...) || exit 1; done
 
       - name: Run go vet
         run: |
           go vet ./...
-          for d in webpush messagesschema authmessages inbox; do (cd $d && go vet ./...) || exit 1; done
+          for d in webpush fcm messagesschema authmessages inbox; do (cd $d && go vet ./...) || exit 1; done
 
       - name: Run staticcheck
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
           go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
-          for d in webpush messagesschema authmessages inbox; do (cd $d && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...) || exit 1; done
+          for d in webpush fcm messagesschema authmessages inbox; do (cd $d && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...) || exit 1; done
 
       - name: Check go.mod is tidy
         if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.x'
         run: |
           go mod tidy -diff
-          for d in webpush messagesschema authmessages inbox; do (cd $d && go mod tidy -diff) || exit 1; done
+          for d in webpush fcm messagesschema authmessages inbox; do (cd $d && go mod tidy -diff) || exit 1; done
 
       # ADR 0006: regenerate the outbox's protobuf code and compare, ignoring
       # only protoc's version line, and fail on generated files that were
@@ -87,7 +87,7 @@ jobs:
       - name: Run tests with race detector
         run: |
           go test -race ./...
-          for d in webpush messagesschema authmessages inbox; do (cd $d && go test -race ./...) || exit 1; done
+          for d in webpush fcm messagesschema authmessages inbox; do (cd $d && go test -race ./...) || exit 1; done
 
   # A8: messages/inbox keeps notices in the app's PostgreSQL. Its database
   # tests skip in the matrix above and run here.
