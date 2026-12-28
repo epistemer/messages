@@ -4,7 +4,7 @@ import "testing"
 
 // The groups are checked end to end by internal/testapp, whose generated
 // settings must satisfy the Config interfaces of messages, messages/smtp,
-// messages/dir, and messages/webpush.
+// messages/dir, messages/webpush, and messages/fcm.
 func TestGroup(t *testing.T) {
 	if Group() == nil {
 		t.Fatal("Group returned nil")
@@ -17,5 +17,8 @@ func TestGroup(t *testing.T) {
 	}
 	if WebPush() == nil {
 		t.Fatal("WebPush returned nil")
+	}
+	if FCM() == nil {
+		t.Fatal("FCM returned nil")
 	}
 }

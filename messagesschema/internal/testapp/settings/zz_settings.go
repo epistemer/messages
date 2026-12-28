@@ -41,6 +41,7 @@ type values struct {
 	MessagesWebPushVAPIDPublicKey  string
 	MessagesWebPushVAPIDPrivateKey cfgx.Secret
 	MessagesWebPushSubscriber      string
+	MessagesFCMKey                 cfgx.Secret
 }
 
 // The values of messages.email.transport, and their texts.
@@ -319,6 +320,15 @@ var keys = [...]engine.Key[values]{
 		Schema:  `{"description":"VAPID contact URI (mailto: or https:); required by the command that sends push","type":"string"}`,
 		Default: func(v *values) { v.MessagesWebPushSubscriber = "" },
 	},
+	{
+		Path: "messages.fcm.key", Env: "APP_MESSAGES_FCM_KEY", Flag: "",
+		Type: "", Desc: "The key file (JSON) of a Firebase service account, whole; required by the command that sends push", FileEnv: true, MaxFileSize: 1048576,
+		Set:    func(v *values, raw string) error { return engine.ParseSecret(raw, &v.MessagesFCMKey) },
+		IsSet:  func(v *values) bool { return v.MessagesFCMKey.IsSet() },
+		Show:   func(v *values) any { return engine.ShowSecret(v.MessagesFCMKey) },
+		Kind:   "secret",
+		Schema: `{"description":"The key file (JSON) of a Firebase service account, whole; required by the command that sends push","type":"string"}`,
+	},
 }
 
 // app describes the whole application to the engine.
@@ -366,6 +376,7 @@ type Messages interface {
 	MessagesSMTP
 	MessagesDir
 	MessagesWebPush
+	MessagesFCM
 }
 
 type messagesGroup struct {
@@ -374,6 +385,7 @@ type messagesGroup struct {
 	*messagesSMTPGroup
 	*messagesDirGroup
 	*messagesWebPushGroup
+	*messagesFCMGroup
 }
 
 // MessagesOutbox returns messages.outbox: The outbox's own bbolt file
@@ -494,6 +506,16 @@ func (g *messagesWebPushGroup) MessagesWebPushSubscriber() string {
 	return g.r.cur.Load().MessagesWebPushSubscriber
 }
 
+// MessagesFCM is the messages.fcm group: Push to phones through Firebase Cloud Messaging
+type MessagesFCM interface {
+	MessagesFCMKey() cfgx.Secret
+}
+
+type messagesFCMGroup struct{ r *root }
+
+// MessagesFCMKey returns messages.fcm.key: The key file (JSON) of a Firebase service account, whole; required by the command that sends push
+func (g *messagesFCMGroup) MessagesFCMKey() cfgx.Secret { return g.r.cur.Load().MessagesFCMKey }
+
 // Update collects changes to mutable settings for a command's Update, which
 // applies them together or not at all. A setter's value is stored as text
 // and parsed back like any other source's; a reset removes the stored
@@ -559,6 +581,7 @@ type MessagesValues struct {
 	SMTP           MessagesSMTPValues
 	Dir            MessagesDirValues
 	WebPush        MessagesWebPushValues
+	FCM            MessagesFCMValues
 }
 
 // MessagesEmailValues holds the messages.email settings, for Test.
@@ -591,6 +614,11 @@ type MessagesWebPushValues struct {
 	Subscriber      string
 }
 
+// MessagesFCMValues holds the messages.fcm settings, for Test.
+type MessagesFCMValues struct {
+	Key cfgx.Secret
+}
+
 // load copies v into tv.
 func (tv *Values) load(v *values) {
 	tv.Storage.Bolt = v.StorageBolt
@@ -614,6 +642,7 @@ func (tv *Values) load(v *values) {
 	tv.Messages.WebPush.VAPIDPublicKey = v.MessagesWebPushVAPIDPublicKey
 	tv.Messages.WebPush.VAPIDPrivateKey = v.MessagesWebPushVAPIDPrivateKey
 	tv.Messages.WebPush.Subscriber = v.MessagesWebPushSubscriber
+	tv.Messages.FCM.Key = v.MessagesFCMKey
 }
 
 // store copies tv into v.
@@ -639,6 +668,7 @@ func (tv *Values) store(v *values) {
 	v.MessagesWebPushVAPIDPublicKey = tv.Messages.WebPush.VAPIDPublicKey
 	v.MessagesWebPushVAPIDPrivateKey = tv.Messages.WebPush.VAPIDPrivateKey
 	v.MessagesWebPushSubscriber = tv.Messages.WebPush.Subscriber
+	v.MessagesFCMKey = tv.Messages.FCM.Key
 }
 
 // All implements every group and tag interface. Test returns one.
@@ -663,7 +693,7 @@ func Test(edit func(v *Values)) *All {
 	r := &root{cur: engine.NewSnapshot(v)}
 	return &All{
 		storageGroup:  &storageGroup{r: r},
-		messagesGroup: &messagesGroup{r: r, messagesEmailGroup: &messagesEmailGroup{r: r}, messagesSMTPGroup: &messagesSMTPGroup{r: r}, messagesDirGroup: &messagesDirGroup{r: r}, messagesWebPushGroup: &messagesWebPushGroup{r: r}},
+		messagesGroup: &messagesGroup{r: r, messagesEmailGroup: &messagesEmailGroup{r: r}, messagesSMTPGroup: &messagesSMTPGroup{r: r}, messagesDirGroup: &messagesDirGroup{r: r}, messagesWebPushGroup: &messagesWebPushGroup{r: r}, messagesFCMGroup: &messagesFCMGroup{r: r}},
 	}
 }
 
@@ -687,7 +717,7 @@ type Serve struct {
 // them. The slice is a copy.
 func (c *Serve) Args() []string { return slices.Clone(c.args) }
 
-var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
+var keysServe = []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21}
 
 func newServe(s *engine.Snapshot[values], w *engine.Writer[values], args []string) *Serve {
 	r := &root{cur: s, w: w}
@@ -695,7 +725,7 @@ func newServe(s *engine.Snapshot[values], w *engine.Writer[values], args []strin
 		r.st = store.New(w)
 	}
 	return &Serve{
-		messagesGroup: &messagesGroup{r: r, messagesEmailGroup: &messagesEmailGroup{r: r}, messagesSMTPGroup: &messagesSMTPGroup{r: r}, messagesDirGroup: &messagesDirGroup{r: r}, messagesWebPushGroup: &messagesWebPushGroup{r: r}},
+		messagesGroup: &messagesGroup{r: r, messagesEmailGroup: &messagesEmailGroup{r: r}, messagesSMTPGroup: &messagesSMTPGroup{r: r}, messagesDirGroup: &messagesDirGroup{r: r}, messagesWebPushGroup: &messagesWebPushGroup{r: r}, messagesFCMGroup: &messagesFCMGroup{r: r}},
 		r:             r,
 		args:          slices.Clone(args),
 	}

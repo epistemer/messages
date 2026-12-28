@@ -11,17 +11,19 @@ import (
 	"github.com/epistemer/cfgx"
 	"github.com/epistemer/cfgx/cfgxtest"
 	"github.com/epistemer/messages"
+	"github.com/epistemer/messages/fcm"
 	"github.com/epistemer/messages/smtp"
 	"github.com/epistemer/messages/webpush"
 )
 
 // Compile-time assertions that *Serve satisfies the Config interfaces of
-// messages, messages/smtp, messages/dir, and messages/webpush (interface §8.2).
+// messages, messages/smtp, messages/dir, messages/webpush, and messages/fcm (interface §8.2).
 var (
 	_ messages.Config       = (*Serve)(nil)
 	_ messages.OutboxConfig = (*Serve)(nil)
 	_ smtp.Config           = (*Serve)(nil)
 	_ webpush.Config        = (*Serve)(nil)
+	_ fcm.Config            = (*Serve)(nil)
 )
 
 // messages/dir is implemented on its own milestone branch; assert its locked
@@ -30,8 +32,8 @@ var _ interface {
 	MessagesDirPath() string
 } = (*Serve)(nil)
 
-// Messages (the generated group interface for messagesschema.Group(SMTP(), Dir(), WebPush()))
-// has exactly the 20 getters in interface.md §8.2.
+// Messages (the generated group interface for messagesschema.Group(SMTP(), Dir(), WebPush(), FCM()))
+// has exactly the 21 getters in interface.md §8.2.
 var _ interface {
 	MessagesRetryAttempts() int
 	MessagesRetryMaxAge() time.Duration
@@ -53,6 +55,7 @@ var _ interface {
 	MessagesWebPushVAPIDPublicKey() string
 	MessagesWebPushVAPIDPrivateKey() cfgx.Secret
 	MessagesWebPushSubscriber() string
+	MessagesFCMKey() cfgx.Secret
 } = (Messages)(nil)
 
 func TestGenerated(t *testing.T) { cfgxtest.AssertGenerated(t) }
@@ -65,6 +68,7 @@ func TestExactGetters(t *testing.T) {
 		"MessagesEmailFromAddress",
 		"MessagesEmailFromName",
 		"MessagesEmailTransport",
+		"MessagesFCMKey",
 		"MessagesMaxSize",
 		"MessagesOutbox",
 		"MessagesRetention",
