@@ -30,6 +30,7 @@ their own language through [i18n](https://github.com/epistemer/i18n).
 ```sh
 go get github.com/epistemer/messages
 go get github.com/epistemer/messages/webpush        # Web Push (RFC 8030 / 8291 / 8292 VAPID)
+go get github.com/epistemer/messages/fcm            # push to Android and iOS apps through Firebase
 go get github.com/epistemer/messages/messagesschema # cfgx schema fragments
 go get github.com/epistemer/messages/authmessages   # auth.Sender for github.com/epistemer/auth
 go get github.com/epistemer/messages/inbox          # in-app inbox in the app's PostgreSQL
@@ -101,7 +102,8 @@ env := messagestest.AssertSent(t, out, OrderShipped.Key(), "sara@confab.example"
 | | `messages/wire` | Helper `wire.NewEmailTransport` that constructs `messages/smtp` or `messages/dir` from `messages.email.transport` |
 | | `messages/messagestest` | In-memory recording `Outbox`, `Flush`, `AssertSent`, and deterministic `Clock` for tests |
 | `github.com/epistemer/messages/webpush` | `webpush` | Nested module implementing Web Push delivery (RFC 8030, RFC 8291 `aes128gcm` payload encryption, and RFC 8292 VAPID ES256 authentication) |
-| `github.com/epistemer/messages/messagesschema` | `messagesschema` | Nested module providing `cfgx/dsl` schema groups (`Group`, `SMTP`, `Dir`, `WebPush`) pinned with `GoName` |
+| `github.com/epistemer/messages/fcm` | `fcm` | Nested module implementing push to Android and iOS apps through Firebase Cloud Messaging's HTTP v1 API, without Google's SDK |
+| `github.com/epistemer/messages/messagesschema` | `messagesschema` | Nested module providing `cfgx/dsl` schema groups (`Group`, `SMTP`, `Dir`, `WebPush`, `FCM`) pinned with `GoName` |
 | `github.com/epistemer/messages/authmessages` | `authmessages` | Nested module implementing `auth.Sender` for `github.com/epistemer/auth`'s eight authentication message kinds |
 | `github.com/epistemer/messages/inbox` | `inbox` | Nested module: an in-app inbox in the app's PostgreSQL, put in the event's transaction, rendered in the reader's language when listed, with other channels relayed after commit ([ADR 0008](docs/adr/0008-inbox.md)) |
 

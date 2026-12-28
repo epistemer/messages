@@ -1,6 +1,6 @@
 // Package schema is a test app configuration, to check that what cfgx
 // generates from messagesschema's groups satisfies the Config interfaces of
-// messages, messages/smtp, messages/dir, and messages/webpush.
+// messages, messages/smtp, messages/dir, messages/webpush, and messages/fcm.
 package schema
 
 import (
@@ -19,6 +19,7 @@ var Messages = messagesschema.Group(
 	messagesschema.SMTP(),
 	messagesschema.Dir(),
 	messagesschema.WebPush(),
+	messagesschema.FCM(),
 )
 
 // App is the test application.

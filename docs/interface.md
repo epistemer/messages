@@ -20,7 +20,8 @@
 | | `messages/dir` | Development file transport writing `.eml`, `.txt`, and `.json` files atomically with mode `0600` (§5.2, §8) | |
 | | `messages/wire` | Configuration helper that builds the email `Transport` from `messages.email.transport` (§8) | `messages/smtp`, `messages/dir` |
 | | `messages/messagestest` | Recording test `Outbox`, `Flush`, `AssertSent`, and deterministic `Clock` (§7) | |
-| `github.com/epistemer/messages/messagesschema` | `messagesschema` | `cfgx/dsl` schema fragments for `messages`, `messages.email`, `messages.smtp`, `messages.dir`, and `messages.webpush` (§8) | `cfgx/dsl` |
+| `github.com/epistemer/messages/messagesschema` | `messagesschema` | `cfgx/dsl` schema fragments for `messages`, `messages.email`, `messages.smtp`, `messages.dir`, `messages.webpush`, and `messages.fcm` (§8) | `cfgx/dsl` |
+| `github.com/epistemer/messages/fcm` | `fcm` | Push to Android and iOS apps through Firebase Cloud Messaging's HTTP v1 API (§5.2.4, §8, ADR 0009) | `cfgx` (for `cfgx.Secret`) |
 | `github.com/epistemer/messages/webpush` | `webpush` | Web Push transport over RFC 8030, RFC 8291 (payload encryption), and RFC 8292 (VAPID) (§5.2, §8, ADR 0005) | `cfgx` (for `cfgx.Secret`) |
 | `github.com/epistemer/messages/authmessages` | `authmessages` | `auth.Sender` implementation with default i18n texts and HTML layout for `auth`'s eight message kinds (§9, ADR 0004) | `auth`, `i18n`, `errors` |
 | `github.com/epistemer/messages/inbox` | `inbox` | In-app inbox in the app's PostgreSQL: notices put in the event's transaction, rendered when listed, read and marked; other channels relayed after commit (§9a, amendment A8, ADR 0008) | `messages`, `pgx/v5` |
@@ -474,6 +475,50 @@ func New(cfg Config, opts ...Option) (*Transport, error)
 func (t *Transport) Deliver(ctx context.Context, e messages.Envelope) error
 ```
 
+#### 5.2.4 `messages/fcm` (A11)
+
+```go
+package fcm // import "github.com/epistemer/messages/fcm"
+
+// ErrKey is a key that isn't the key file of a Firebase service account. It is public, for
+// the page where somebody types one.
+var ErrKey = errors.Key("errors.messages.fcm.key", "this isn't the key file of a Firebase service account", errors.Invalid)
+
+// Config is the getter interface for delivery through Firebase.
+type Config interface {
+	MessagesFCMKey() cfgx.Secret // the key file (JSON) of a Firebase service account, whole
+}
+
+// Option configures a Transport.
+type Option func(*Transport)
+
+// WithHTTPClient overrides the *http.Client that calls Google.
+func WithHTTPClient(c *http.Client) Option
+
+// WithKey reads the key from somewhere else than cfg, which may be nil then: a store where
+// people change it while the app runs. It is called for each message. While it gives an
+// error, or a key that is empty or wrong, messages wait and are tried again.
+func WithKey(key func(ctx context.Context) (cfgx.Secret, error)) Option
+
+// Transport delivers Push envelopes through Firebase Cloud Messaging to Android and iOS
+// apps. Recipient.Address is the registration token that Firebase gave the app.
+type Transport struct{ /* unexported */ }
+
+// New returns a Transport with the key in cfg, which it checks, or with that of WithKey.
+func New(cfg Config, opts ...Option) (*Transport, error)
+
+// CheckKey says whether key is the key file of a service account (ErrKey). It asks Google
+// nothing, so a key that was taken back passes.
+func CheckKey(key cfgx.Secret) error
+
+func (t *Transport) Deliver(ctx context.Context, e messages.Envelope) error
+```
+
+What Firebase answers: `UNREGISTERED`, or a refusal that names the token, is
+`Undeliverable`; any other 400 is `Permanent`; 429 and 503 are `RetryAfter`, a minute
+where no time is named; a refused key (401, 403, another 404) is a plain error, so messages
+wait until somebody mends it. More than 4096 bytes of title, body and data never leave.
+
 ### 5.3 Recorder
 
 ```go
@@ -646,6 +691,9 @@ func Dir() *dsl.GroupDef
 
 // WebPush returns the "webpush" subgroup (GoName "WebPush", nested under "messages") for messages/webpush.Config.
 func WebPush() *dsl.GroupDef
+
+// FCM returns the "fcm" subgroup (GoName "FCM", nested under "messages") for messages/fcm.Config.
+func FCM() *dsl.GroupDef
 ```
 
 | Group (`GoName`) | Key | Type & modifiers | Default | Generated getter |
@@ -669,6 +717,7 @@ func WebPush() *dsl.GroupDef
 | `messages.webpush` (`WebPush`) | `vapid_public_key` | `String` (`GoName("VAPIDPublicKey")`), not required since A6 | `""` | `MessagesWebPushVAPIDPublicKey() string` |
 | | `vapid_private_key` | `Secret` (`GoName("VAPIDPrivateKey")`), not required since A6 | none | `MessagesWebPushVAPIDPrivateKey() cfgx.Secret` |
 | | `subscriber` | `String`, not required since A6 | `""` | `MessagesWebPushSubscriber() string` |
+| `messages.fcm` (`FCM`, A11) | `key` | `Secret`, not required | none | `MessagesFCMKey() cfgx.Secret` |
 
 ## 9. `messages/authmessages` — `auth.Sender` implementation
 
@@ -808,8 +857,8 @@ Rules:
 - DKIM signing (the relay's responsibility).
 - Templates edited in the app beyond their `i18n` texts.
 - More than one process opening the outbox `bbolt` file (neozp D3).
-- Push collapse keys, device token storage in `messages`, or built-in FCM/APNs
-  transports (ADR 0005).
+- Push collapse keys, device token storage in `messages`, or a transport to APNs
+  itself (ADR 0005; `messages/fcm` reaches iOS through Firebase).
 
 ## 11. Open points before the lock
 
@@ -899,3 +948,4 @@ Rules:
 | 2026-12-11 | **A8** (Claude, additive under neozp D19, from epistemer/neozp#27; [ADR 0008](adr/0008-inbox.md); `inbox/v0.1.0`): a new nested module, `messages/inbox`, an in-app inbox in the app's PostgreSQL (§9a). Nothing in the existing modules changes. epistemer can overturn any part. |
 | 2026-12-22 | **A9** (epistemer, from epistemer/messages#26; `inbox/v0.2.0`): `Box.ListUnread(ctx, q, to, before, limit) ([]Entry, error)` lists only the notices not marked read, with `List`'s order, paging, limits, rendering and errors (§9a rule 2). Chosen over an option on `List`, which would change the method's type for whoever keeps it in an interface. Additive: no existing signature and nothing in `Schema` changes. |
 | 2026-12-26 | **A10** (`Deliver` and `authmessages.WithDeliver` locked by epistemer; v0.6.0, `authmessages/v0.3.0`): `Messages.Deliver(ctx, to, msg) error` gives a message to its transport once, now, and returns the answer. `Send` returns when a message is queued, so a job whose record must say "sent" or "not sent" couldn't learn it, and a secret message, queued in memory only, was lost with a stop. Rules: (1) the same checks and rendering as `Send`, in one function; (2) nothing stored, no Record, no Event, no retry, for any kind; (3) the transport's error comes back with its marks, and a refusal before sending is `Permanent` when repeating can't change it (every `Invalid` or `Conflict` error of §5.4), while `ErrNoTransport` and `ErrRender` aren't marked; (4) one attempt of `attempt_timeout`, ending no later than `ctx` and `NotAfter`; a `NotBefore` ahead is `ErrInvalidWindow`; (5) each call has a new `Envelope.ID`. `authmessages.WithDeliver()`, off by default, lets auth's messages go this way from inside a job; sign-in and recovery pages must never use it, since the wait would tell a stranger which addresses have an account. Additive: no existing signature changes. |
+| 2026-12-28 | **A11** (epistemer; [ADR 0009](adr/0009-fcm.md); `fcm/v0.1.0`, `messagesschema/v0.4.0`): a new nested module, `messages/fcm` (§5.2.4), a `Push` transport to Android and iOS apps through Firebase Cloud Messaging, and `messagesschema.FCM()` with its one key. Additive: nothing in the existing modules changes, and an app that doesn't import it gets no dependency. |
