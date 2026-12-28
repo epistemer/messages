@@ -5,6 +5,16 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [v0.6.1, authmessages/v0.3.2] - 2026-12-28
+
+### Fixed
+- `Messages.Deliver`: a `NotAfter` that passes while the message is rendered is
+  `ErrInvalidWindow`, marked `Permanent`. The transport was still called, with a
+  context that had ended. A `NotBefore` still ahead is refused before anything is
+  rendered.
+- `authmessages`: a kind or channel of auth's that this version doesn't know is
+  `Permanent`, so a job doesn't try it until its attempts are spent.
+
 ## [messagesschema/v0.4.0] - 2026-12-28
 
 ### Added
