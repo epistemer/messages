@@ -7,7 +7,7 @@ tool github.com/epistemer/cfgx/cmd/cfgx
 require (
 	github.com/epistemer/cfgx v0.3.1
 	github.com/epistemer/messages v0.4.0
-	github.com/epistemer/messages/fcm v0.0.0-20261228110740-3f96d4a6587a
+	github.com/epistemer/messages/fcm v0.1.0
 	github.com/epistemer/messages/webpush v0.1.0
 	github.com/spf13/cobra v1.10.2
 )

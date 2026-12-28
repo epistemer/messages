@@ -5,7 +5,7 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [messagesschema/v0.4.0] - unreleased
+## [messagesschema/v0.4.0] - 2026-12-28
 
 ### Added
 - `messagesschema.FCM()`: the group `messages.fcm`, with the secret `key`.
