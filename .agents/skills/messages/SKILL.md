@@ -1,15 +1,16 @@
 ---
 name: messages
-description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and Web Push notifications rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
+description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and push notifications (Web Push, and phones through Firebase) rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, messages/fcm, WithKey, CheckKey, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush, FCM), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
 ---
 
 # Using messages
 
-Written for **messages v0.6.0** (A10: `Deliver`; A7, v0.5.0: `messages/dir`
-writes a decoded `<id>.txt` beside each `.eml`), with `authmessages/v0.3.0` (A10:
+Written for **messages v0.6.1** (A10: `Deliver`; A7, v0.5.0: `messages/dir`
+writes a decoded `<id>.txt` beside each `.eml`), with `authmessages/v0.3.2` (A10:
 `WithDeliver`), `messagesschema/v0.3.0` and `webpush/v0.2.0` (A6: `WithSubject`,
 retry age from the first attempt, optional push keys) and
-`inbox/v0.2.0` (2026-12-22; A9: `Box.ListUnread`), alongside `cfgx`, `i18n`,
+`inbox/v0.2.0` (2026-12-22; A9: `Box.ListUnread`), and `fcm/v0.1.0` with
+`messagesschema/v0.4.0` (A11: push to phones), alongside `cfgx`, `i18n`,
 `errors`, and `auth`. Look at the version in the app's `go.mod`; if it's
 newer, read the repo's `CHANGELOG.md`. The source is
 https://github.com/epistemer/messages; `docs/interface.md` is the full
@@ -17,7 +18,7 @@ contract (locked, amendments in §12) and `docs/guide.md` has task-oriented
 examples. Load the `i18n`, `cfgx`, and `errors` skills too, and `auth` when
 wiring `authmessages`.
 
-Release tags this skill is written for: `v0.5.0`, `v0.6.0`, `authmessages/v0.2.0`, `authmessages/v0.3.0`, `authmessages/v0.3.1`, `inbox/v0.1.1`, `inbox/v0.2.0`, `messagesschema/v0.3.0`, `webpush/v0.2.0`.
+Release tags this skill is written for: `v0.5.0`, `v0.6.0`, `v0.6.1`, `authmessages/v0.2.0`, `authmessages/v0.3.0`, `authmessages/v0.3.1`, `authmessages/v0.3.2`, `fcm/v0.1.0`, `inbox/v0.1.1`, `inbox/v0.2.0`, `messagesschema/v0.3.0`, `messagesschema/v0.4.0`, `webpush/v0.2.0`.
 
 ## The model
 
@@ -230,6 +231,14 @@ m, err := messages.New(db, cfg, tr,
   4xx → `Permanent`. The schema's VAPID keys aren't required (A6), so
   commands that don't push load without them; `webpush.New` fails at start,
   naming the missing key or subscriber.
+- **`messages/fcm`**: Android and iOS apps through Firebase's HTTP v1 API.
+  `Recipient.Address` is the app's registration token. The key is the service
+  account's key file, whole: `messagesschema.FCM()` (`messages.fcm.key`), or
+  `fcm.WithKey(func(ctx) (cfgx.Secret, error))` where people type it on a page
+  while the app runs (check it there with `fcm.CheckKey`, whose `ErrKey` is
+  public). A dead token → `Undeliverable`, 429/503 → `RetryAfter`, any other 400 →
+  `Permanent`. A refused or missing key is a plain error: messages wait for
+  it, so offer push only once there is a key. ADR 0009.
 - **Custom transports (`Transport` / `TransportFunc`):** send `string(e.ID)` as
   the provider's idempotency key. Return `messages.Undeliverable(err)` for a
   dead address or token, `messages.RetryAfter(d, err)` for rate limits,

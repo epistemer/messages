@@ -367,6 +367,27 @@ func Example_pushRecorder() {
 }
 ```
 
+### 4.1 Push to Android and iOS apps with `fcm`
+
+The nested module `github.com/epistemer/messages/fcm` sends through Firebase Cloud
+Messaging. `Recipient.Address` is the registration token that Firebase gives the app.
+
+```go
+push, err := fcm.New(cfg) // messagesschema.FCM(): messages.fcm.key, the service account's key file
+if err != nil {
+	return err
+}
+m, err := messages.New(db, cfg, tr, messages.WithTransport(messages.Push, push))
+```
+
+Where people type the key on a page while the app runs, keep it sealed in the app's own
+store and pass `fcm.WithKey`, which is asked for each message. Check what they typed with
+`fcm.CheckKey`: its `ErrKey` is public. Until there is a key, messages wait and are tried
+again, so don't let people choose push without one.
+
+A token that Firebase no longer knows is `messages.Undeliverable`, and reaches the
+`Recorder` as above. A key that is refused never is, whatever it is refused for.
+
 ---
 
 ## 5. Delivery guarantees: at-least-once and duplicates

@@ -1,11 +1,11 @@
 # Changelog
 
-All notable changes to this module and its nested modules (`webpush`,
+All notable changes to this module and its nested modules (`webpush`, `fcm`,
 `messagesschema`, and `authmessages`). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [v0.6.1, authmessages/v0.3.2] - 2026-12-28
 
 ### Fixed
 - `Messages.Deliver`: a `NotAfter` that passes while the message is rendered is
@@ -14,6 +14,21 @@ All notable changes to this module and its nested modules (`webpush`,
   rendered.
 - `authmessages`: a kind or channel of auth's that this version doesn't know is
   `Permanent`, so a job doesn't try it until its attempts are spent.
+
+## [messagesschema/v0.4.0] - unreleased
+
+### Added
+- `messagesschema.FCM()`: the group `messages.fcm`, with the secret `key`.
+
+## [fcm/v0.1.0] - 2026-12-28
+
+Amendment A11 (ADR 0009).
+
+### Added
+- `messages/fcm`: a `Push` transport to Android and iOS apps through Firebase Cloud
+  Messaging's HTTP v1 API, with the standard library alone. An address that Firebase
+  no longer knows is `Undeliverable`; a wrong key never is. `WithKey` reads the key from
+  a store that people change while the app runs, and `CheckKey` says whether one is a key.
 
 ## [authmessages/v0.3.1] - 2026-12-27
 

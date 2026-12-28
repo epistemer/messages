@@ -5,6 +5,7 @@
 //		messagesschema.SMTP(),
 //		messagesschema.Dir(),
 //		messagesschema.WebPush(),
+//		messagesschema.FCM(),
 //	)
 //	var Serve = dsl.Command("Serve").Uses(Messages /* , … */)
 //
@@ -32,7 +33,7 @@ type Defaults struct {
 }
 
 // Group returns the top-level "messages" cfgx group (GoName "Messages") containing core retry/retention/size keys,
-// the "email" subgroup, the outbox path, and any optional transport subgroups (such as SMTP(), Dir(), WebPush()).
+// the "email" subgroup, the outbox path, and any optional transport subgroups (such as SMTP(), Dir(), WebPush(), FCM()).
 func Group(members ...dsl.Member) *dsl.GroupDef { return GroupWith(Defaults{}, members...) }
 
 // GroupWith is Group with the app's own defaults (A4, F38).
@@ -104,4 +105,14 @@ func WebPush() *dsl.GroupDef {
 		dsl.Secret("vapid_private_key", "VAPID P-256 private key, base64url-encoded; required by the command that sends push").GoName("VAPIDPrivateKey"),
 		dsl.String("subscriber", "VAPID contact URI (mailto: or https:); required by the command that sends push").Default(""),
 	).GoName("WebPush")
+}
+
+// FCM returns the "fcm" subgroup (GoName "FCM", nested under "messages") for messages/fcm.Config.
+//
+// Its key isn't Required, as WebPush's aren't: fcm.New refuses an empty one, and an app that
+// reads the key from its own store (fcm.WithKey) leaves the group out.
+func FCM() *dsl.GroupDef {
+	return dsl.Group("fcm", "Push to phones through Firebase Cloud Messaging",
+		dsl.Secret("key", "The key file (JSON) of a Firebase service account, whole; required by the command that sends push"),
+	).GoName("FCM")
 }
