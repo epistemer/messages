@@ -5,8 +5,8 @@ description: How to use messages (github.com/epistemer/messages), neozp's outgoi
 
 # Using messages
 
-Written for **messages v0.6.0** (A10: `Deliver`; A7, v0.5.0: `messages/dir`
-writes a decoded `<id>.txt` beside each `.eml`), with `authmessages/v0.3.0` (A10:
+Written for **messages v0.6.1** (A10: `Deliver`; A7, v0.5.0: `messages/dir`
+writes a decoded `<id>.txt` beside each `.eml`), with `authmessages/v0.3.2` (A10:
 `WithDeliver`), `messagesschema/v0.3.0` and `webpush/v0.2.0` (A6: `WithSubject`,
 retry age from the first attempt, optional push keys) and
 `inbox/v0.2.0` (2026-12-22; A9: `Box.ListUnread`), and `fcm/v0.1.0` with
@@ -18,7 +18,7 @@ contract (locked, amendments in §12) and `docs/guide.md` has task-oriented
 examples. Load the `i18n`, `cfgx`, and `errors` skills too, and `auth` when
 wiring `authmessages`.
 
-Release tags this skill is written for: `v0.5.0`, `v0.6.0`, `authmessages/v0.2.0`, `authmessages/v0.3.0`, `authmessages/v0.3.1`, `fcm/v0.1.0`, `inbox/v0.1.1`, `inbox/v0.2.0`, `messagesschema/v0.3.0`, `messagesschema/v0.4.0`, `webpush/v0.2.0`.
+Release tags this skill is written for: `v0.5.0`, `v0.6.0`, `v0.6.1`, `authmessages/v0.2.0`, `authmessages/v0.3.0`, `authmessages/v0.3.1`, `authmessages/v0.3.2`, `fcm/v0.1.0`, `inbox/v0.1.1`, `inbox/v0.2.0`, `messagesschema/v0.3.0`, `messagesschema/v0.4.0`, `webpush/v0.2.0`.
 
 ## The model
 

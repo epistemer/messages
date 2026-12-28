@@ -773,6 +773,12 @@ func TestWithDeliver(t *testing.T) {
 	if err := waits.Send(t.Context(), am); !errors.Is(err, gone) || !messages.IsUndeliverable(err) {
 		t.Errorf("Send = %v, want the transport's answer", err)
 	}
+	// A kind or a channel that this package doesn't know won't be known at the next try.
+	for _, odd := range []auth.Message{{Kind: 99, Channel: auth.ChannelEmail, To: am.To}, {Kind: am.Kind, Channel: 99, To: am.To}} {
+		if err := waits.Send(t.Context(), odd); err == nil || !messages.IsPermanent(err) {
+			t.Errorf("Send of kind %v on channel %v = %v, want it Permanent", odd.Kind, odd.Channel, err)
+		}
+	}
 	// A user id that can't be a tag still sends, once.
 	answer, got = nil, nil
 	am.User = auth.UserID(strings.Repeat("u", messages.MaxSubject+1))

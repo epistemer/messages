@@ -1,5 +1,18 @@
 # Status
 
+## 2026-12-27: the review of `Deliver` (A10)
+
+- **Reviewed** by Gemini Neon (High): nothing held the release of v0.6.0, and four
+  points were left for later. Three are true and fixed, each with a test that
+  failed before. No message was lost or sent twice by them.
+- **The fourth was no fault:** the skill's example passed a wait of zero to
+  `jobs.RetryAfter`, which takes the later of the wait and its own backoff. #33 made
+  it `wait > 0` all the same, as in the guide.
+- **How they got in:** `Deliver` judged both ends of the window before rendering, and
+  a template may take a while. Why nothing caught it: every message in the tests
+  rendered at once. One now takes a minute.
+- **Next:** the other family's look, the merge, then a patch release of each.
+
 ## 2026-12-27: `authmessages` on v0.6.0
 
 - **Landed:** `v0.6.0` is tagged, so `authmessages/go.mod` names it instead of a
