@@ -15,7 +15,7 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 - `authmessages`: a kind or channel of auth's that this version doesn't know is
   `Permanent`, so a job doesn't try it until its attempts are spent.
 
-## [messagesschema/v0.4.0] - unreleased
+## [messagesschema/v0.4.0] - 2026-12-28
 
 ### Added
 - `messagesschema.FCM()`: the group `messages.fcm`, with the secret `key`.
