@@ -1,5 +1,16 @@
 # Status
 
+## 2027-01-02: `messages/fcm`, points that were left for v0.1.1
+
+- **Which refusal means a dead address:** the words "registration token" were looked for in
+  the 200 bytes of Firebase's text that go in the error, and under any status. A refusal
+  that says it later was `Permanent`, so the app kept the address; one that isn't a 400 would
+  have cost an app a good address.
+  - *How it got in:* the text was cut before it was read, and the status was asked about
+    for everything but the address.
+  - *Why nothing caught it:* each refusal in the tests was short and had the status that
+    Firebase documents. `TestWhatEachRefusalIs` has a long one and two of other statuses now.
+
 ## 2026-12-27: the review of `Deliver` (A10)
 
 - **Reviewed** by Gemini Neon (High): nothing held the release of v0.6.0, and four

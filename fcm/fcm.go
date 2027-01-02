@@ -266,17 +266,18 @@ func (t *Transport) refusal(res *http.Response, access string) error {
 			fields = append(fields, f.Field)
 		}
 	}
-	said := a.Error.Message
+	// Firebase says that the address is wrong with a 400 alone, and the code alone doesn't
+	// say that it is the address: a message that is too big has it too.
+	address := res.StatusCode == http.StatusBadRequest &&
+		(len(fields) == 1 && fields[0] == "message.token" ||
+			code == codeInvalid && len(fields) == 0 && strings.Contains(strings.ToLower(a.Error.Message), "registration token"))
+	said := a.Error.Message // the error holds its start
 	if len(said) > maxRefused {
 		said = strings.ToValidUTF8(said[:maxRefused], "")
 	}
 	err := fmt.Errorf("fcm: HTTP %d %s %s: %s", res.StatusCode, a.Error.Status, code, said)
 	switch {
-	case code == codeUnregistered:
-		return messages.Undeliverable(err)
-	case len(fields) == 1 && fields[0] == "message.token",
-		code == codeInvalid && len(fields) == 0 && strings.Contains(strings.ToLower(said), "registration token"):
-		// The code alone doesn't say that it is the address: a message that is too big has it too.
+	case code == codeUnregistered, address:
 		return messages.Undeliverable(err)
 	case res.StatusCode == http.StatusTooManyRequests, res.StatusCode == http.StatusServiceUnavailable:
 		wait := quotaWait

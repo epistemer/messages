@@ -5,6 +5,12 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- `messages/fcm`: a refusal says that the address is dead only with HTTP 400, and its whole
+  text is read for it. It was looked for in the first 200 bytes, whatever the status was.
+
 ## [v0.6.1, authmessages/v0.3.2] - 2026-12-28
 
 ### Fixed
