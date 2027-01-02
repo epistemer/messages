@@ -33,6 +33,28 @@
   nothing that is shared.
 - **Next:** the other family's review, the merge, then the tag `fcm/v0.1.1`.
 
+## 2027-01-02: `Erase`, for an app that forgets somebody (A13, proposed)
+
+- **Asked for:** the address that a message went to was thought to stay for `retention` after
+  it was sent, also when its person is erased meanwhile.
+- **Looked up first, and it isn't so:** the address is in the stored body, which goes in the
+  transaction that ends the message. The record that stays has no address and never had.
+  `TestWhatAnEndedMessageLeaves` reads every stored value for it. What does stay is the
+  `WithSubject` tag, with the kind and the times; and a message that still waits is stored
+  whole, address and text, and would be sent to somebody who is erased.
+- **Landed:** `Erase(ctx, subject)` for both.
+- **Decided for you (defaults):**
+  - By subject and not by address. An address would find only what waits, and the same person
+    has several. So an app tags what it sends, and a tag says what kind of id it is
+    (`customer:42`): one that customers and staff could share would erase both.
+  - The `Recorder` hears nothing. A `Cancelled` event for each waiting message would have
+    an app write about the person whom it has just erased.
+  - No index: it reads all records, in batches of 500, because it runs seldom and a record
+    lives a week.
+- **Not done:** bbolt can't wipe its free pages, so the bytes stay in the file until they are
+  written over. `Compact` leaves them behind, as the guide says.
+- **Waiting on you:** the lock of A13 before the release.
+
 ## 2027-01-02: why a message wasn't sent (A12, proposed)
 
 - **Asked for:** an app that looks a message up with `Record` saw `Failed` and no more, so it

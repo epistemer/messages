@@ -825,6 +825,21 @@ write transaction, leaving only a bodyless and addressless `Record` in `records`
 until `MessagesRetention()` pruning. Because `bbolt` is copy-on-write, freed
 leaf pages remain in the database file until reused by later writes or compacted.
 
+### When the app forgets somebody
+
+The record that stays holds no address, but it holds the tag of `WithSubject`, and a
+message that still waits is stored whole. `m.Erase(ctx, subject)` removes both, for every
+message with that tag:
+
+```go
+n, err := m.Erase(ctx, "customer:42") // what was sent with .WithSubject("customer:42")
+```
+
+What waits is never sent, what is being sent at the moment isn't tried again, and the
+`Recorder` is told of neither. Stop sending to them first, and call it again after an
+error. Messages without a tag aren't found, so tag them all, with a tag that says what
+kind of id it is: with a bare `42`, staff member 42 would be erased with customer 42.
+
 To reclaim disk space and scrub freed pages, open a destination `*bbolt.DB`,
 call `m.Compact(dst)`, close both handles (after stopping `Run`), and replace
 the old file with the compacted one:

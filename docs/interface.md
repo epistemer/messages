@@ -286,6 +286,26 @@ func (m *Messages) Flush(ctx context.Context) error
 // Record returns the current delivery metadata for id without its body or recipient address, or ErrNotFound.
 func (m *Messages) Record(ctx context.Context, id ID) (Record, error)
 
+// Erase removes every message tagged with subject (Message.WithSubject), whatever became of it, and
+// returns how many: for when the app forgets somebody. With the Record goes the stored body, which holds
+// the address, the name and the text while a message is waiting; after that only the Record is left, and
+// the tag is all in it that leads to a person. So a message sent without a tag isn't found: nothing says
+// whose it is.
+//
+// A message that is waiting is never sent. One that is being sent at this moment may still arrive, and
+// isn't tried again. Record and Cancel answer ErrNotFound for all of them, and the Recorder is told of
+// none, so that nothing about the subject is written anew: only the Event of a message that ended just
+// before Erase may still be on its way. A message sent while Erase runs may stay, so stop sending to the
+// subject first.
+//
+// It deletes a few hundred records to a transaction, so that sending goes on beside it. When ctx ends it
+// returns ctx's error and how many were erased until then. Call it again, then or at any time: what is
+// gone is gone. An empty subject, or one that WithSubject wouldn't take, is ErrInvalidSubject.
+//
+// As with every deletion, bbolt keeps the bytes in free pages until it writes over them: Compact leaves
+// them behind. It must not be called inside an open write transaction on the outbox's bbolt.DB.
+func (m *Messages) Erase(ctx context.Context, subject string) (int, error)
+
 // Compact compacts the outbox bbolt file into dstPath using bbolt.Compact to reclaim freed pages containing deleted ordinary message bodies (ADR 0003).
 func (m *Messages) Compact(dst *bbolt.DB) error
 
@@ -581,7 +601,7 @@ Every public error is declared at package level with `github.com/epistemer/error
 
 | Variable | Key | English text | Kind | Meaning |
 |---|---|---|---|---|
-| `ErrNotFound` | `errors.messages.not_found` | `message not found` | `errors.NotFound` | `Record` or `Cancel` was given an unknown (or pruned) `ID`. |
+| `ErrNotFound` | `errors.messages.not_found` | `message not found` | `errors.NotFound` | `Record` or `Cancel` was given an unknown (or pruned or erased) `ID`. |
 | `ErrNotQueued` | `errors.messages.not_queued` | `message is no longer queued` | `errors.Conflict` | `Cancel` was called on a message that is currently claimed in flight or already in a terminal state. |
 | `ErrChannelNotAllowed` | `errors.messages.channel_not_allowed` | `channel is not allowed for this message kind` | `errors.Invalid` | `Recipient.Channel` is not a single bit in `Spec.Channels`. |
 | `ErrNoTransport` | `errors.messages.no_transport` | `no transport is configured for this channel` | `errors.Unavailable` | `Send` was given a `Recipient.Channel` without a registered `Transport`. |
@@ -969,3 +989,4 @@ Rules:
 | 2026-12-26 | **A10** (`Deliver` and `authmessages.WithDeliver` locked by epistemer; v0.6.0, `authmessages/v0.3.0`): `Messages.Deliver(ctx, to, msg) error` gives a message to its transport once, now, and returns the answer. `Send` returns when a message is queued, so a job whose record must say "sent" or "not sent" couldn't learn it, and a secret message, queued in memory only, was lost with a stop. Rules: (1) the same checks and rendering as `Send`, in one function; (2) nothing stored, no Record, no Event, no retry, for any kind; (3) the transport's error comes back with its marks, and a refusal before sending is `Permanent` when repeating can't change it (every `Invalid` or `Conflict` error of §5.4), while `ErrNoTransport` and `ErrRender` aren't marked; (4) one attempt of `attempt_timeout`, ending no later than `ctx` and `NotAfter`; a `NotBefore` ahead is `ErrInvalidWindow`; (5) each call has a new `Envelope.ID`. `authmessages.WithDeliver()`, off by default, lets auth's messages go this way from inside a job; sign-in and recovery pages must never use it, since the wait would tell a stranger which addresses have an account. Additive: no existing signature changes. |
 | 2026-12-28 | **A11** (epistemer; [ADR 0009](adr/0009-fcm.md); `fcm/v0.1.0`, `messagesschema/v0.4.0`): a new nested module, `messages/fcm` (§5.2.4), a `Push` transport to Android and iOS apps through Firebase Cloud Messaging, and `messagesschema.FCM()` with its one key. Additive: nothing in the existing modules changes, and an app that doesn't import it gets no dependency. |
 | 2027-01-02 | **A12**, proposed 2027-01-02, for epistemer to lock before the release: `Record.Reason` of the new type `Reason` says why a message is `Failed`, with the values that `Event.Reason` has. An app that learns what became of a message from `Record` couldn't tell an address that the provider refuses for good from a fault that outlasted the retries, and asked again for nothing. Rules: (1) set for `Failed` alone, since every other state says it by itself; (2) never the transport's words, which may hold the address; (3) the outbox's layout stays 1: a new protobuf field, which an older version ignores, and a failed record without it, or with a word that this version doesn't know, reads as `""`; (4) the four constants stay untyped, so `Event.Reason` stays a string and no existing code changes. Additive, but that a `Record` literal without field names no longer compiles. |
+| 2027-01-02 | **A13**, proposed 2027-01-02, for epistemer to lock before the release: `Messages.Erase(ctx, subject) (int, error)` removes every message tagged with `subject`, for an app that forgets somebody. Rules: (1) by the tag and not by the address, since a record never holds an address: the stored body, which does, goes when the message ends, and then the tag is what leads to a person. An untagged message isn't found; (2) every state, on disk and in memory; a waiting message is never sent, and one that is being sent may arrive and isn't tried again; (3) no Event, so that no recorder writes of the person anew; (4) at most 500 records to a transaction, `ctx` asked between two, and safe to repeat; (5) `""` is `ErrInvalidSubject`; (6) free pages keep the bytes until `Compact`, as for every deletion (§2 item 3). Additive. |

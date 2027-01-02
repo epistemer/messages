@@ -1,6 +1,6 @@
 ---
 name: messages
-description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and push notifications (Web Push, and phones through Firebase) rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, messages/fcm, WithKey, CheckKey, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush, FCM), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
+description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and push notifications (Web Push, and phones through Firebase) rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Erase, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, messages/fcm, WithKey, CheckKey, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush, FCM), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
 ---
 
 # Using messages
@@ -151,6 +151,11 @@ id, err := m.Send(ctx, messages.Recipient{
   isn't known. `m.Cancel(ctx, id)` withdraws an unclaimed `Queued`
   message. `m.Compact(dst)` compacts the outbox into another `*bbolt.DB` to
   reclaim freed pages holding deleted bodies.
+- **Forgetting somebody (since A13):** `n, err := m.Erase(ctx, subject)` removes every
+  message tagged with that `WithSubject`, waiting ones too, which are then never
+  sent; no `Event` follows. It finds nothing without a tag, and a tag shared by two
+  kinds of people erases both, so tag every message and say what the id is of:
+  `customer:42`. Stop sending to them first. Call it again after an error.
 
 ## Knowing how it went: `Deliver`
 

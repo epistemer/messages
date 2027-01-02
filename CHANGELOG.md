@@ -13,6 +13,10 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
   is refused again; after `ReasonRetryLimit` a new one may arrive. It is `""` for a message
   that hasn't failed and for one that an older version stopped. An older version still opens
   the outbox (amendment A12, proposed).
+- `Messages.Erase(ctx, subject)` removes every message tagged with `WithSubject(subject)`,
+  for when the app forgets somebody: their records, and what still waits, which is then never
+  sent. The `Recorder` is told of none. The address of a message was never kept after the
+  message ended, only the tag was (amendment A13, proposed).
 
 ### Fixed
 - `messages/fcm`: a refusal says that the address is dead only with HTTP 400, and its whole

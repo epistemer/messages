@@ -80,6 +80,15 @@ func decodeRecord(key, raw []byte) (Record, error) {
 	return r, nil
 }
 
+// subjectOf is the tag in a stored record, also in one that decodeRecord refuses, or "".
+func subjectOf(raw []byte) string {
+	var pb storepb.Record
+	if proto.Unmarshal(raw, &pb) != nil {
+		return ""
+	}
+	return pb.GetSubject()
+}
+
 // knownReason is a stored reason, or "" for none and for one that a newer version of messages
 // declared: to this one it isn't known.
 func knownReason(s string) Reason {
