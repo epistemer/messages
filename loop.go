@@ -50,6 +50,8 @@ type Event struct {
 	Reason  string    // Fixed reason token (ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit, ReasonCorrupt, or ""); never raw transport error text.
 }
 
+// The reasons of a Failed message. They have no type of their own, so they are compared with
+// Event.Reason, a string, as well as with Record.Reason, a Reason.
 const (
 	ReasonUndeliverable = "undeliverable"        // Transport marked the address or token Undeliverable.
 	ReasonPermanent     = "permanent"            // Transport returned a Permanent error.
@@ -174,6 +176,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 			bestSecret.InFlight = false
 			bestSecret.ClaimedUntil = time.Time{}
 			bestSecret.Record.State = Failed
+			bestSecret.Record.Reason = ReasonRetryLimit
 			bestSecret.Record.Updated = now
 			bestSecret.Body = storedBody{}
 			ev := &Event{
@@ -284,6 +287,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 				}
 			}
 			rec.State = Failed
+			rec.Reason = ReasonCorrupt
 			rec.Updated = now
 			_ = putRecord(rb, rec)
 			corruptID = ID(corrupt)
@@ -329,6 +333,7 @@ func (m *Messages) claimNext(ch Channel) (*claimedTask, *Event, error) {
 		// Retry limit check before delivery (e.g. after crash used up attempts).
 		if m.pastLimits(bestRec.Attempts, bestBody.ageOrigin(), now) {
 			bestRec.State = Failed
+			bestRec.Reason = ReasonRetryLimit
 			bestRec.Updated = now
 			if err := putRecord(rb, bestRec); err != nil {
 				return err
@@ -482,6 +487,7 @@ func (m *Messages) finishTask(task *claimedTask, deliverErr error) (*Event, erro
 		item.Record.Updated = now
 		if terminalState != "" {
 			item.Record.State = terminalState
+			item.Record.Reason = Reason(reason)
 			item.Body = storedBody{}
 		} else {
 			item.Body.NextDueAt = nextDue
@@ -509,6 +515,7 @@ func (m *Messages) finishTask(task *claimedTask, deliverErr error) (*Event, erro
 			rec.Updated = now
 			if terminalState != "" {
 				rec.State = terminalState
+				rec.Reason = Reason(reason)
 				if err := putRecord(rb, rec); err != nil {
 					return err
 				}

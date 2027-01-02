@@ -144,7 +144,11 @@ id, err := m.Send(ctx, messages.Recipient{
   `messages.New` accepts a nil translator (English defaults), e.g. for `seed`.
 - **Inspecting, cancelling, compacting:** `m.Record(ctx, id)` returns the
   bodyless, addressless `Record` (`Queued`, `Sent`, `Failed`, `Expired`,
-  `Cancelled`, `Lost`). `m.Cancel(ctx, id)` withdraws an unclaimed `Queued`
+  `Cancelled`, `Lost`). For a `Failed` one `Record.Reason` (type `Reason`, since A12)
+  says why, with `Event.Reason`'s constants: `ReasonUndeliverable` and
+  `ReasonPermanent` are for good, so don't send the same again; after
+  `ReasonRetryLimit`, or `Expired` with `Attempts`, a new message may arrive. `""`
+  isn't known. `m.Cancel(ctx, id)` withdraws an unclaimed `Queued`
   message. `m.Compact(dst)` compacts the outbox into another `*bbolt.DB` to
   reclaim freed pages holding deleted bodies.
 

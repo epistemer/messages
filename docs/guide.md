@@ -455,6 +455,24 @@ func Example_deliveryGuarantees() {
 }
 ```
 
+### Why a message wasn't sent
+
+`Record` has the reason of a `Failed` message, so whoever asks again can tell what is
+for nothing from what may work now:
+
+```go
+r, err := m.Record(ctx, id)
+switch {
+case r.State == messages.Failed && (r.Reason == messages.ReasonUndeliverable || r.Reason == messages.ReasonPermanent):
+	// refused for good: another address, not another try
+case r.State == messages.Failed, r.State == messages.Expired:
+	// a fault outlasted the tries, or the time ran out: a new message may arrive
+}
+```
+
+`Reason` is `""` where it isn't known: a version before this field stopped the message.
+What the provider wrote is nowhere in the outbox, because it may hold the address.
+
 ### When the caller must know: `Deliver`
 
 `Send` returns when the message is queued. A job that keeps a record ("sent", "not

@@ -311,7 +311,16 @@ type Record struct {
 	Created  time.Time // Clock time when Send accepted the message.
 	Updated  time.Time // Clock time of the most recent claim or state transition.
 	Subject  string    // The sender's opaque tag from Message.WithSubject (who the message is about), or "". Not the mail subject line (A6).
+	Reason   Reason    // Why a Failed message failed, or "": it hasn't failed, or a version of messages without this field stopped it (A12).
 }
+
+// Reason is why a message is Failed: ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit or
+// ReasonCorrupt. After the first two the provider has refused the message for good, and sending the
+// same again is for nothing. ReasonRetryLimit is a fault that lasted longer than messages.retry allows,
+// as is the state Expired of a message with Attempts: a new message may arrive.
+//
+// It is never what the transport said, which may hold the address (A12).
+type Reason string
 ```
 
 ### 5.2 Transports and error classification
@@ -555,6 +564,8 @@ type Event struct {
 	Reason  string    // Fixed reason token (ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit, ReasonCorrupt, or ""); never raw transport error text.
 }
 
+// The reasons of a Failed message. They have no type of their own, so they are compared with
+// Event.Reason, a string, as well as with Record.Reason, a Reason.
 const (
 	ReasonUndeliverable = "undeliverable"        // Transport marked the address or token Undeliverable.
 	ReasonPermanent     = "permanent"            // Transport returned a Permanent error.
@@ -957,3 +968,4 @@ Rules:
 | 2026-12-22 | **A9** (epistemer, from epistemer/messages#26; `inbox/v0.2.0`): `Box.ListUnread(ctx, q, to, before, limit) ([]Entry, error)` lists only the notices not marked read, with `List`'s order, paging, limits, rendering and errors (§9a rule 2). Chosen over an option on `List`, which would change the method's type for whoever keeps it in an interface. Additive: no existing signature and nothing in `Schema` changes. |
 | 2026-12-26 | **A10** (`Deliver` and `authmessages.WithDeliver` locked by epistemer; v0.6.0, `authmessages/v0.3.0`): `Messages.Deliver(ctx, to, msg) error` gives a message to its transport once, now, and returns the answer. `Send` returns when a message is queued, so a job whose record must say "sent" or "not sent" couldn't learn it, and a secret message, queued in memory only, was lost with a stop. Rules: (1) the same checks and rendering as `Send`, in one function; (2) nothing stored, no Record, no Event, no retry, for any kind; (3) the transport's error comes back with its marks, and a refusal before sending is `Permanent` when repeating can't change it (every `Invalid` or `Conflict` error of §5.4), while `ErrNoTransport` and `ErrRender` aren't marked; (4) one attempt of `attempt_timeout`, ending no later than `ctx` and `NotAfter`; a `NotBefore` ahead is `ErrInvalidWindow`; (5) each call has a new `Envelope.ID`. `authmessages.WithDeliver()`, off by default, lets auth's messages go this way from inside a job; sign-in and recovery pages must never use it, since the wait would tell a stranger which addresses have an account. Additive: no existing signature changes. |
 | 2026-12-28 | **A11** (epistemer; [ADR 0009](adr/0009-fcm.md); `fcm/v0.1.0`, `messagesschema/v0.4.0`): a new nested module, `messages/fcm` (§5.2.4), a `Push` transport to Android and iOS apps through Firebase Cloud Messaging, and `messagesschema.FCM()` with its one key. Additive: nothing in the existing modules changes, and an app that doesn't import it gets no dependency. |
+| 2027-01-02 | **A12**, proposed 2027-01-02, for epistemer to lock before the release: `Record.Reason` of the new type `Reason` says why a message is `Failed`, with the values that `Event.Reason` has. An app that learns what became of a message from `Record` couldn't tell an address that the provider refuses for good from a fault that outlasted the retries, and asked again for nothing. Rules: (1) set for `Failed` alone, since every other state says it by itself; (2) never the transport's words, which may hold the address; (3) the outbox's layout stays 1: a new protobuf field, which an older version ignores, and a failed record without it, or with a word that this version doesn't know, reads as `""`; (4) the four constants stay untyped, so `Event.Reason` stays a string and no existing code changes. Additive, but that a `Record` literal without field names no longer compiles. |

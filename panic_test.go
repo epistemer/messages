@@ -63,7 +63,7 @@ func TestATransportThatPanics(t *testing.T) {
 	}
 	for id, want := range wants {
 		r, err := m.Record(ctx, id)
-		if err != nil || r.State != want || want == Failed && r.Attempts != 3 {
+		if err != nil || r.State != want || want == Failed && (r.Reason != ReasonRetryLimit || r.Attempts != 3) {
 			t.Errorf("Record = %+v, %v; want %s", r, err, want)
 		}
 	}

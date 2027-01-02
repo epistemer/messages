@@ -33,6 +33,21 @@
   nothing that is shared.
 - **Next:** the other family's review, the merge, then the tag `fcm/v0.1.1`.
 
+## 2027-01-02: why a message wasn't sent (A12, proposed)
+
+- **Asked for:** an app that looks a message up with `Record` saw `Failed` and no more, so it
+  asked again for an address that the provider refuses for good, as for a provider that was away.
+- **Landed:** `Record.Reason`. The reason was known where the message ends and went to the
+  `Recorder` alone; now it is stored beside the state in the same transaction.
+- **Decided for you (defaults):**
+  - The four values that `Event.Reason` has, and no others: `Expired`, `Cancelled` and `Lost`
+    are states and say it by themselves, and `Attempts` says whether an expired message was tried.
+  - The constants have no type, so they fit both fields. Giving `Event.Reason` the type `Reason`
+    too would be neater, and would break a program that passes it on as a string.
+  - What the provider wrote is never stored, because it may hold the address.
+- **Files:** the layout stays 1. v0.6.1 opened a file with reasons in it and sent from it.
+- **Waiting on you:** the lock of A12 before the release.
+
 ## 2027-01-02: a transport that panics
 
 - **What:** a panic in `Transport.Deliver` on the loop's goroutine ended the program. The message

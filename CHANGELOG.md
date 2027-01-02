@@ -7,6 +7,13 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 
 ## [Unreleased]
 
+### Added
+- `Record.Reason`, of the new type `Reason`: why a `Failed` message failed, with the values
+  that `Event.Reason` has. After `ReasonUndeliverable` and `ReasonPermanent` the same message
+  is refused again; after `ReasonRetryLimit` a new one may arrive. It is `""` for a message
+  that hasn't failed and for one that an older version stopped. An older version still opens
+  the outbox (amendment A12, proposed).
+
 ### Fixed
 - `messages/fcm`: a refusal says that the address is dead only with HTTP 400, and its whole
   text is read for it. It was looked for in the first 200 bytes, whatever the status was.
