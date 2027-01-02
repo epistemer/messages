@@ -15,6 +15,7 @@ import (
 	stderrors "errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -392,3 +393,258 @@ func TestMessagesAtOnceShareAnAccessToken(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// eventually waits until is says yes.
+func eventually(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	for range 2000 {
+		if is() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("not within two seconds: %s", what)
+}
+
+// A message whose time ends while another's access token is fetched leaves at once, and
+// the one that asked first may leave too: the others still get the token.
+func TestWhoeverWaitsForAnAccessTokenMayLeave(t *testing.T) {
+	tr, g := transport(t)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var one sync.Mutex
+	tr.client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "oauth2.googleapis.com" {
+			asked <- struct{}{}
+			select {
+			case <-answer:
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+		}
+		one.Lock()
+		defer one.Unlock()
+		return g.RoundTrip(r)
+	})}
+	send := func(ctx context.Context) chan error {
+		done := make(chan error, 1)
+		go func() { done <- tr.Deliver(ctx, to("d")) }()
+		return done
+	}
+	left := func(who string, done chan error) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if !stderrors.Is(err, context.Canceled) || messages.IsPermanent(err) {
+				t.Errorf("%s: %v", who, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s still waits", who)
+		}
+	}
+	firstCtx, firstLeaves := context.WithCancel(t.Context())
+	first := send(firstCtx)
+	<-asked
+	secondCtx, secondLeaves := context.WithCancel(t.Context())
+	second, third := send(secondCtx), send(t.Context())
+	secondLeaves()
+	left("the second", second)
+	firstLeaves()
+	left("the first", first)
+	close(answer)
+	select {
+	case err := <-third:
+		if err != nil {
+			t.Errorf("the third, whom nobody told to leave: %v", err)
+		}
+	case <-asked:
+		t.Error("the third had to ask again")
+	}
+	if g.tokens != 1 || len(g.sent) != 1 {
+		t.Errorf("%d access tokens and %d messages, want one of each", g.tokens, len(g.sent))
+	}
+}
+
+// A client that panics is an error of the messages that wait, on whatever goroutine it runs.
+func TestAClientThatPanicsWhileATokenIsFetched(t *testing.T) {
+	tr, _ := transport(t)
+	tr.client = &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) { panic("secret words") })}
+	for range 2 { // the second isn't held up by the first
+		if err := tr.Deliver(t.Context(), to("d")); err == nil || messages.IsPermanent(err) || strings.Contains(err.Error(), "secret words") {
+			t.Errorf("Deliver = %v", err)
+		}
+	}
+}
+
+// Once a key is replaced, the old one is gone, also where the new one can't be read.
+func TestAKeyThatIsReplacedIsForgotten(t *testing.T) {
+	var key cfgx.Secret
+	g := &google{t: t, now: time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)}
+	var during func()
+	tr, err := New(nil, WithKey(func(context.Context) (cfgx.Secret, error) { return key, nil }), WithHTTPClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if during != nil && r.URL.Host == "oauth2.googleapis.com" {
+			during()
+		}
+		return g.RoundTrip(r)
+	})}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.now = func() time.Time { return g.now }
+	holdsNothing := func(when string) {
+		t.Helper()
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		if tr.raw != "" || tr.of != (account{}) || tr.access != "" {
+			t.Errorf("%s: the old key is still held", when)
+		}
+	}
+	for name, broken := range map[string]cfgx.Secret{"a broken key": cfgx.NewSecret("oops"), "no key": {}} {
+		key = keyFile(t, nil)
+		if err := tr.Deliver(t.Context(), to("d")); err != nil {
+			t.Fatal(err)
+		}
+		sent := len(g.sent)
+		key = broken
+		if err := tr.Deliver(t.Context(), to("d")); !stderrors.Is(err, ErrKey) || messages.IsPermanent(err) || len(g.sent) != sent {
+			t.Errorf("%s: %v, %d messages sent with the old one", name, err, len(g.sent)-sent)
+		}
+		holdsNothing(name)
+	}
+	// Nor does a token that was being fetched for it come back afterwards.
+	key = keyFile(t, nil)
+	during = func() {
+		if _, _, err := tr.authorizeWith(t.Context(), cfgx.NewSecret("oops")); !stderrors.Is(err, ErrKey) {
+			t.Errorf("a broken key while a token is fetched: %v", err)
+		}
+	}
+	_ = tr.Deliver(t.Context(), to("d"))
+	holdsNothing("a broken key while a token is fetched")
+}
+
+// What is wrong with a key never shows any of it, in no error of any call.
+func TestAnErrorNeverShowsTheKey(t *testing.T) {
+	whole := keyFile(t, nil).Reveal()
+	secret := strings.Split(inPEM(t, private()), "\n")[1] // a line of the private key
+	if !strings.Contains(whole, "PRIVATE KEY") || !strings.Contains(whole, secret) {
+		t.Fatal("the test's own key holds neither of what is looked for")
+	}
+	for name, key := range map[string]string{
+		"cut off":              whole[:strings.Index(whole, secret)+len(secret)],
+		"with a comma missing": strings.Replace(whole, `",`, `"`, 1),
+		"the private key only": inPEM(t, private()),
+		"of another type":      strings.Replace(whole, "service_account", "authorized_user", 1),
+		"with a broken line":   strings.Replace(whole, secret, secret[:len(secret)-9]+"*", 1),
+		"with a word too many": whole + secret,
+		"as a number":          strings.Replace(whole, `"k1"`, "1", 1),
+		"refused by Google":    whole,
+	} {
+		g := &google{t: t, now: time.Now(), refuse: &reply{status: 400, body: `{"error":"invalid_grant","error_description":"Invalid JWT Signature."}`}}
+		tr, err := New(nil, WithHTTPClient(&http.Client{Transport: g}), WithKey(func(context.Context) (cfgx.Secret, error) { return cfgx.NewSecret(key), nil }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, fromNew := New(config{cfgx.NewSecret(key)})
+		errs := map[string]error{"Deliver": tr.Deliver(t.Context(), to("d")), "CheckKey": CheckKey(cfgx.NewSecret(key)), "New": fromNew}
+		if errs["Deliver"] == nil || (errs["New"] == nil) != (key == whole) {
+			t.Errorf("a key %s: %v", name, errs)
+		}
+		for call, err := range errs {
+			if err != nil && (strings.Contains(err.Error(), "PRIVATE") || strings.Contains(err.Error(), secret[:20])) {
+				t.Errorf("a key %s: the error of %s shows it: %v", name, call, err)
+			}
+		}
+	}
+}
+
+// The key is replaced while messages go out: each goes to the project of the key whose
+// access token it has, and none that begins after a replacement uses the old one.
+func TestAKeyThatChangesWhileMessagesGoOut(t *testing.T) {
+	const projects = 4
+	keys := make([]cfgx.Secret, projects)
+	for i := range keys {
+		n := strconv.Itoa(i)
+		keys[i] = keyFile(t, map[string]any{"project_id": "demo-project-" + n, "client_email": "push@" + n})
+	}
+	var (
+		mu      sync.Mutex
+		now     int // the key in force
+		broken  bool
+		refused int
+	)
+	give := func(r *http.Request, body string) *http.Response {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}
+	}
+	tr, err := New(nil, WithKey(func(context.Context) (cfgx.Secret, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if broken {
+			return cfgx.NewSecret("oops"), nil
+		}
+		return keys[now], nil
+	}), WithHTTPClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == "oauth2.googleapis.com" {
+			if err := r.ParseForm(); err != nil {
+				return nil, err
+			}
+			claims, err := base64.RawURLEncoding.DecodeString(strings.Split(r.PostForm.Get("assertion"), ".")[1])
+			if err != nil {
+				return nil, err
+			}
+			var c struct{ Iss string }
+			if err := json.Unmarshal(claims, &c); err != nil {
+				return nil, err
+			}
+			return give(r, `{"access_token":"of-`+strings.TrimPrefix(c.Iss, "push@")+`","expires_in":3599}`), nil
+		}
+		var m struct{ Message struct{ Token string } }
+		if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+			return nil, err
+		}
+		of := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer of-")
+		if !strings.Contains(r.URL.Path, "/demo-project-"+of+"/") {
+			t.Errorf("a token of %s went to %s", of, r.URL.Path)
+		}
+		if of < m.Message.Token { // the key that was in force when the message began
+			t.Errorf("a message that began with key %s went out with key %s", m.Message.Token, of)
+		}
+		return give(r, `{"name":"1"}`), nil
+	})}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				mu.Lock()
+				began := strconv.Itoa(now)
+				mu.Unlock()
+				if err := tr.Deliver(t.Context(), to(began)); stderrors.Is(err, ErrKey) {
+					mu.Lock()
+					refused++
+					mu.Unlock()
+				} else if err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	for i := range projects {
+		mu.Lock()
+		now, broken = i, false
+		mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+		mu.Lock()
+		broken, refused = true, 0
+		mu.Unlock()
+		eventually(t, "a message meets the broken key", func() bool { mu.Lock(); defer mu.Unlock(); return refused > 0 })
+	}
+	close(stop)
+	wg.Wait()
+}

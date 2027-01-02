@@ -10,6 +10,12 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 ### Fixed
 - `messages/fcm`: a refusal says that the address is dead only with HTTP 400, and its whole
   text is read for it. It was looked for in the first 200 bytes, whatever the status was.
+- `messages/fcm`: a message whose context ends while an access token is fetched returns at
+  once. It waited for the one that fetches it, and when that one gave up the next had to
+  ask again. One request serves all who wait now, and has 10 seconds of its own.
+- `messages/fcm`: a key that was replaced is forgotten at the next message, with its access
+  token, also where the new key is broken or empty. It stayed in memory, unused, until the
+  next good one. Messages wait with `ErrKey` until then, as before.
 
 ## [v0.6.1, authmessages/v0.3.2] - 2026-12-28
 

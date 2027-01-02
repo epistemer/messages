@@ -40,6 +40,7 @@ const (
 	maxTTL     = 28 * 24 * time.Hour // the longest that FCM keeps a message, and its default
 	assertion  = time.Hour           // the longest that Google takes one for
 	early      = 5 * time.Minute     // an access token is renewed this long before it ends
+	asking     = 10 * time.Second    // the most that asking for an access token may take
 	quotaWait  = time.Minute         // what FCM asks for where a refusal names no time
 	maxAnswer  = 64 << 10
 	maxRefused = 200 // of a refusal's text in an error
@@ -68,7 +69,8 @@ func WithHTTPClient(c *http.Client) Option {
 
 // WithKey reads the key from somewhere else than cfg, which may be nil then: a store where
 // people change it while the app runs. It is called for each message. While it gives an
-// error, or a key that is empty or wrong, messages wait and are tried again.
+// error, or a key that is empty or wrong, messages wait and are tried again: none that
+// begins after a key was replaced uses the old one, also where the new one is no key (ErrKey).
 func WithKey(key func(ctx context.Context) (cfgx.Secret, error)) Option {
 	return func(t *Transport) { t.key = key }
 }
@@ -80,11 +82,20 @@ type Transport struct {
 	key    func(context.Context) (cfgx.Secret, error)
 	now    func() time.Time
 
-	mu     sync.Mutex
-	raw    string // the key that account and access are of
+	mu     sync.Mutex // never held while Google is asked
+	raw    string     // the key that what follows is of, or "": none
 	of     account
 	access string
 	until  time.Time
+	asked  *exchanging // for an access token now, or nil
+}
+
+// exchanging is one request for an access token, which every message that needs one waits
+// for. What it gave may be read once done is closed.
+type exchanging struct {
+	done   chan struct{}
+	access string
+	err    error
 }
 
 // New returns a Transport with the key in cfg, which it checks, or with that of WithKey.
@@ -302,24 +313,62 @@ func (t *Transport) authorize(ctx context.Context) (project, access string, err 
 	if err != nil {
 		return "", "", fmt.Errorf("fcm: the key can't be read: %w", err)
 	}
-	t.mu.Lock() // also while Google is asked, so that many messages ask once
+	return t.authorizeWith(ctx, key)
+}
+
+func (t *Transport) authorizeWith(ctx context.Context, key cfgx.Secret) (project, access string, err error) {
+	project, access, asked, err := t.held(ctx, key)
+	if err != nil || asked == nil {
+		return project, access, err
+	}
+	select {
+	case <-asked.done:
+		return project, asked.access, asked.err
+	case <-ctx.Done():
+		return "", "", fmt.Errorf("fcm: waiting for an access token: %w", ctx.Err())
+	}
+}
+
+// held gives the access token that is held for key, or the request for one to wait for, which it
+// starts where none is under way.
+func (t *Transport) held(ctx context.Context, key cfgx.Secret) (project, access string, asked *exchanging, err error) {
+	t.mu.Lock()
 	defer t.mu.Unlock()
-	if raw := key.Reveal(); t.access == "" || raw != t.raw {
+	if raw := key.Reveal(); raw == "" || raw != t.raw {
+		// The key was replaced: nothing of the old one stays, whatever the new one is.
+		t.raw, t.of, t.access, t.until, t.asked = "", account{}, "", time.Time{}, nil
 		of, err := parse(raw)
 		if err != nil {
-			return "", "", fmt.Errorf("fcm: %w", err)
+			return "", "", nil, fmt.Errorf("fcm: %w", err)
 		}
-		t.raw, t.of, t.access, t.until = raw, of, "", time.Time{}
+		t.raw, t.of = raw, of
 	}
-	if t.access == "" || !t.now().Before(t.until) {
-		t.access = ""
-		access, lasts, err := t.exchange(ctx, t.of)
-		if err != nil {
-			return "", "", err
+	if t.access != "" && t.now().Before(t.until) {
+		return t.of.project, t.access, nil, nil
+	}
+	if t.asked == nil {
+		t.access, t.asked = "", &exchanging{done: make(chan struct{})}
+		go t.ask(context.WithoutCancel(ctx), t.asked, t.of)
+	}
+	return t.of.project, "", t.asked, nil
+}
+
+// ask asks Google for an access token on behalf of every message that waits for one, so it
+// doesn't end with the context of the first. It is kept unless the key was replaced meanwhile.
+func (t *Transport) ask(ctx context.Context, asked *exchanging, of account) {
+	ctx, cancel := context.WithTimeout(ctx, asking)
+	defer cancel()
+	access, lasts, err := t.exchange(ctx, of)
+	asked.access, asked.err = access, err
+	t.mu.Lock()
+	if t.asked == asked {
+		t.asked = nil
+		if err == nil {
+			t.access, t.until = access, t.now().Add(lasts-min(early, lasts/2))
 		}
-		t.access, t.until = access, t.now().Add(lasts-min(early, lasts/2))
 	}
-	return t.of.project, t.access, nil
+	t.mu.Unlock()
+	close(asked.done)
 }
 
 // forget has the next message ask for a new access token, unless one was fetched since.
@@ -333,6 +382,13 @@ func (t *Transport) forget(access string) {
 
 // exchange gives a signed claim for an access token (RFC 7523).
 func (t *Transport) exchange(ctx context.Context, of account) (access string, lasts time.Duration, err error) {
+	defer func() {
+		// It runs on a goroutine of its own, where a client that panics would end the program.
+		// What it said may hold anything, so its type alone is told.
+		if fault := recover(); fault != nil {
+			access, lasts, err = "", 0, fmt.Errorf("fcm: asking for an access token panicked (%T)", fault)
+		}
+	}()
 	now := t.now()
 	signed, err := sign(of, now)
 	if err != nil {

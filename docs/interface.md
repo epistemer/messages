@@ -497,7 +497,8 @@ func WithHTTPClient(c *http.Client) Option
 
 // WithKey reads the key from somewhere else than cfg, which may be nil then: a store where
 // people change it while the app runs. It is called for each message. While it gives an
-// error, or a key that is empty or wrong, messages wait and are tried again.
+// error, or a key that is empty or wrong, messages wait and are tried again: none that
+// begins after a key was replaced uses the old one, also where the new one is no key (ErrKey).
 func WithKey(key func(ctx context.Context) (cfgx.Secret, error)) Option
 
 // Transport delivers Push envelopes through Firebase Cloud Messaging to Android and iOS
@@ -514,10 +515,12 @@ func CheckKey(key cfgx.Secret) error
 func (t *Transport) Deliver(ctx context.Context, e messages.Envelope) error
 ```
 
-What Firebase answers: `UNREGISTERED`, or a refusal that names the token, is
+What Firebase answers: `UNREGISTERED`, or a 400 that names the token, is
 `Undeliverable`; any other 400 is `Permanent`; 429 and 503 are `RetryAfter`, a minute
 where no time is named; a refused key (401, 403, another 404) is a plain error, so messages
-wait until somebody mends it. More than 4096 bytes of title, body and data never leave.
+wait until somebody mends it. The messages of one key share its access token: one request
+gets it, in 10 seconds at most, and each message that waits for it leaves when its own
+context ends. More than 4096 bytes of title, body and data never leave.
 
 ### 5.3 Recorder
 

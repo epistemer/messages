@@ -10,6 +10,28 @@
     for everything but the address.
   - *Why nothing caught it:* each refusal in the tests was short and had the status that
     Firebase documents. `TestWhatEachRefusalIs` has a long one and two of other statuses now.
+- **Waiting for an access token:** one message held a lock while it asked Google, so that
+  many would ask once. Whoever waited for the lock couldn't leave when its own context
+  ended, and a first one that gave up had the next ask again.
+  - *How it got in:* a mutex knows no context, and "ask once" was the only thing wanted of it.
+  - *Why nothing caught it:* the test of many messages at once has a Google that answers
+    at once. `TestWhoeverWaitsForAnAccessTokenMayLeave` has one that doesn't.
+  - Now the request runs by itself for 10 seconds at most. It is the package's first
+    goroutine of its own, so a client that panics there is an error and not the program's end.
+- **A replaced key:** the next message reads the new key and fails with `ErrKey` if it is no
+  key, and it always did: nothing was sent with the old one. But the old key and its access
+  token stayed in memory until a good key came. Both go at once now, and a token that
+  was being fetched for the old key isn't kept.
+  - *How it got in:* the new key was parsed before the old one was let go.
+  - *Why nothing caught it:* the tests looked at what was sent, and not at what is held.
+  - A store that can't be read at the moment is not a replacement: the key stays in memory
+    for when it can, and messages wait.
+- **Tests:** the one that no error shows the key looked for `PRIVATE` in errors about a value
+  without it. `TestAnErrorNeverShowsTheKey` breaks a whole key file in seven ways. One more
+  replaces the key four times while eight senders run, under the race detector.
+- **Looked for the same in `webpush`:** its keys are read once, at the start, and it waits for
+  nothing that is shared.
+- **Next:** the other family's review, the merge, then the tag `fcm/v0.1.1`.
 
 ## 2026-12-27: the review of `Deliver` (A10)
 

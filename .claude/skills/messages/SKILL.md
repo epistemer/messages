@@ -236,8 +236,9 @@ m, err := messages.New(db, cfg, tr,
   account's key file, whole: `messagesschema.FCM()` (`messages.fcm.key`), or
   `fcm.WithKey(func(ctx) (cfgx.Secret, error))` where people type it on a page
   while the app runs (check it there with `fcm.CheckKey`, whose `ErrKey` is
-  public). A dead token → `Undeliverable`, 429/503 → `RetryAfter`, any other 400 →
-  `Permanent`. A refused or missing key is a plain error: messages wait for
+  public; messages after a replacement never use the old key, even while the new
+  one is broken). A dead token → `Undeliverable`, 429/503 → `RetryAfter`, any
+  other 400 → `Permanent`. A refused or missing key is a plain error: messages wait for
   it, so offer push only once there is a key. ADR 0009.
 - **Custom transports (`Transport` / `TransportFunc`):** send `string(e.ID)` as
   the provider's idempotency key. Return `messages.Undeliverable(err)` for a
