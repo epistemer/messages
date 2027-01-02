@@ -16,6 +16,10 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 - `messages/fcm`: a key that was replaced is forgotten at the next message, with its access
   token, also where the new key is broken or empty. It stayed in memory, unused, until the
   next good one. Messages wait with `ErrKey` until then, as before.
+- A transport that panics while `Run` or `Flush` delivers no longer ends the program: the
+  message is tried again as after any other fault, until its attempts are used up, and the
+  others go out. The log has the kind, the ID and the stack, and not what the panic said.
+- A `Recorder` that panics is in the log the same way. It was recovered without a word.
 
 ## [v0.6.1, authmessages/v0.3.2] - 2026-12-28
 

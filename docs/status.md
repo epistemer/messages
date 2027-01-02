@@ -33,6 +33,25 @@
   nothing that is shared.
 - **Next:** the other family's review, the merge, then the tag `fcm/v0.1.1`.
 
+## 2027-01-02: a transport that panics
+
+- **What:** a panic in `Transport.Deliver` on the loop's goroutine ended the program. The message
+  had its attempt counted before, so the next start tried it again and ended too, until its
+  attempts were used up. Every other message waited for that.
+- **Now:** it is a fault of that one message. It is logged with its stack, and retried with
+  the usual wait and limits. What the panic said isn't logged, only its type, unless the
+  Go runtime says it: an app's own words may hold the message or the address (interface 2, item 4).
+- **A `Recorder`** was recovered already, and silently: an app whose recorder failed each
+  time had nothing that said so. It is logged now.
+- *How it got in:* the loop was written for transports that return errors, and the one
+  `recover` in it was for the other callback, from a review.
+- *Why nothing caught it:* no test had a transport that panics, and the recorder's asked only
+  that `Flush` goes on. `TestATransportThatPanics`, `TestRunOutlivesATransportThatPanics` and
+  `TestARecorderThatPanicsIsLogged` do now.
+- **Looked for the same elsewhere:** texts are rendered in `Send`, and `Deliver` calls the
+  transport, on the caller's goroutine, so a panic there stays the caller's, as `jobs` and
+  `net/http` expect. `messages/inbox` has the same fault in `Relay`, fixed by itself.
+
 ## 2026-12-27: the review of `Deliver` (A10)
 
 - **Reviewed** by Gemini Neon (High): nothing held the release of v0.6.0, and four

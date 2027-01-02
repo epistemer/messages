@@ -3,13 +3,17 @@ package messages
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"log/slog"
 	"math"
 	"math/big"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/epistemer/errors"
 	"go.etcd.io/bbolt"
 )
 
@@ -21,6 +25,7 @@ const (
 )
 
 // Recorder receives terminal state transitions from the delivery loop outside any bbolt transaction.
+// One that panics is logged, and isn't told of that transition again.
 type Recorder interface {
 	Record(ctx context.Context, e Event)
 }
@@ -83,6 +88,34 @@ func (m *Messages) logMessage(level slog.Level, msg string, id ID, kind string, 
 		"channel", ch.String(),
 		"address", maskAddress(ch, addr),
 	)
+}
+
+// logPanic logs a fault in a transport or a recorder, with where it happened. What it said may hold
+// the message or an address, so only the runtime's own faults, such as an index out of range, are
+// quoted. Of any other its type is named.
+func (m *Messages) logPanic(msg string, id ID, kind string, ch Channel, fault any) {
+	what := fmt.Sprintf("%T", fault)
+	if e, ok := fault.(runtime.Error); ok {
+		what = e.Error()
+	}
+	m.log.Error(msg, "id", string(id), "kind", kind, "channel", ch.String(), "panic", what, "stack", string(debug.Stack()))
+}
+
+// errPanicked is a transport that panicked: a fault like any other, which another try may not meet.
+var errPanicked = errors.New("messages: the transport panicked")
+
+// attempt gives a claimed message to its transport. Nobody else would recover a panic on the
+// loop's goroutine: it would end the program, and again after each start until the attempts are used up.
+func (m *Messages) attempt(ctx context.Context, tr Transport, task *claimedTask) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, task.timeout)
+	defer cancel()
+	defer func() {
+		if fault := recover(); fault != nil {
+			m.logPanic("messages: transport panicked", task.rec.ID, task.rec.Kind, task.rec.Channel, fault)
+			err = errPanicked
+		}
+	}()
+	return tr.Deliver(ctx, task.envelope)
 }
 
 type claimedTask struct {
@@ -531,7 +564,9 @@ func (m *Messages) emitEvent(ctx context.Context, ev *Event) {
 		return
 	}
 	defer func() {
-		_ = recover()
+		if fault := recover(); fault != nil {
+			m.logPanic("messages: recorder panicked", ev.ID, ev.Kind, ev.Channel, fault)
+		}
 	}()
 	baseCtx := ctx
 	if baseCtx == nil || baseCtx.Err() != nil {
@@ -555,11 +590,7 @@ func (m *Messages) stepChannel(ctx context.Context, ch Channel, tr Transport) (b
 		return false, nil
 	}
 
-	dctx, cancel := context.WithTimeout(ctx, task.timeout)
-	deliverErr := tr.Deliver(dctx, task.envelope)
-	cancel()
-
-	finEv, err := m.finishTask(task, deliverErr)
+	finEv, err := m.finishTask(task, m.attempt(ctx, tr, task))
 	if err != nil {
 		return true, err
 	}

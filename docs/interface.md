@@ -58,7 +58,9 @@
    §5.5).** No transport writes messages to the log. Operational logs (`slog`)
    name only `id`, `kind`, `channel`, and a masked recipient address
    (`a***@example.com`, `+20***4567`), never a subject, body, token, or raw
-   transport error string. `Recorder` events carry only an error kind in
+   transport error string. A transport or `Recorder` that panics is logged with its
+   stack and the type of what it panicked with, or the words of the Go runtime
+   where those are it. `Recorder` events carry only an error kind in
    `Event.Reason`, and include `Event.Address` solely on `Undeliverable`
    events so the app can remove a dead email address or push token (§5.3,
    §5.5).
@@ -317,7 +319,9 @@ type Record struct {
 ```go
 package messages
 
-// Transport delivers a single rendered Envelope on its channel.
+// Transport delivers a single rendered Envelope on its channel. One that panics in the delivery loop is
+// logged, without what it said, and the message is tried again as after any other fault. In
+// Messages.Deliver a panic is the caller's.
 type Transport interface {
 	Deliver(ctx context.Context, e Envelope) error
 }
@@ -528,6 +532,7 @@ context ends. More than 4096 bytes of title, body and data never leave.
 package messages
 
 // Recorder receives terminal state transitions from the delivery loop outside any bbolt transaction.
+// One that panics is logged, and isn't told of that transition again.
 type Recorder interface {
 	Record(ctx context.Context, e Event)
 }

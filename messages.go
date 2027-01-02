@@ -259,7 +259,9 @@ type Record struct {
 	Subject  string    // The sender's opaque tag from Message.WithSubject (who the message is about), or "". Not the mail subject line.
 }
 
-// Transport delivers a single rendered Envelope on its channel.
+// Transport delivers a single rendered Envelope on its channel. One that panics in the delivery loop is
+// logged, without what it said, and the message is tried again as after any other fault. In
+// Messages.Deliver a panic is the caller's.
 type Transport interface {
 	Deliver(ctx context.Context, e Envelope) error
 }
