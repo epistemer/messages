@@ -17,6 +17,8 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
   for when the app forgets somebody: their records, and what still waits, which is then never
   sent. The `Recorder` is told of none. The address of a message was never kept after the
   message ended, only the tag was (amendment A13, proposed).
+- `inbox.WithLogger`: where a `Box` logs a kind of notice that panics, `slog.Default()`
+  without it (amendment A14, proposed).
 
 ### Fixed
 - `messages/fcm`: a refusal says that the address is dead only with HTTP 400, and its whole
@@ -31,10 +33,6 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
   message is tried again as after any other fault, until its attempts are used up, and the
   others go out. The log has the kind, the ID and the stack, and not what the panic said.
 - A `Recorder` that panics is in the log the same way. It was recovered without a word.
-- `inbox.WithLogger`: where a `Box` logs a kind of notice that panics, `slog.Default()`
-  without it (amendment A14, proposed).
-
-### Fixed
 - `messages/inbox`: a notice whose `Also`, or the message it makes, panics no longer ends the
   program in `Relay`. It is an error of that notice, which stays and is tried once a round,
   as any that fails, and the others go out. The same holds for a `Send` that panics.
