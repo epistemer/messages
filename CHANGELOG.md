@@ -31,6 +31,17 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
   message is tried again as after any other fault, until its attempts are used up, and the
   others go out. The log has the kind, the ID and the stack, and not what the panic said.
 - A `Recorder` that panics is in the log the same way. It was recovered without a word.
+- `inbox.WithLogger`: where a `Box` logs a kind of notice that panics, `slog.Default()`
+  without it (amendment A14, proposed).
+
+### Fixed
+- `messages/inbox`: a notice whose `Also`, or the message it makes, panics no longer ends the
+  program in `Relay`. It is an error of that notice, which stays and is tried once a round,
+  as any that fails, and the others go out. The same holds for a `Send` that panics.
+- `messages/inbox`: a notice whose `Title`, `Text` or `Link` panics has `Entry.Err` in `List`
+  and `ListUnread`, and its reader gets the rest of the page.
+- The stack is logged once for each kind and place, and neither the log nor the error has
+  what the panic said.
 
 ## [v0.6.1, authmessages/v0.3.2] - 2026-12-28
 

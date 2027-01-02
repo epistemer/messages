@@ -843,12 +843,13 @@ type Entry struct {
 	Kind              string
 	Title, Text, Link string    // rendered with the lister's context
 	At, ReadAt        time.Time // ReadAt is zero while unread
-	Err               error     // ErrUnknownKind or a decoding error; texts empty
+	Err               error     // ErrUnknownKind, a decoding error or a panic in the kind's functions; texts empty
 }
 func (e Entry) Read() bool
 
 func New(opts ...Option) *Box
 func WithClock(now func() time.Time) Option
+func WithLogger(l *slog.Logger) Option // where a kind that panics is logged; slog.Default() without it (A14)
 
 func (b *Box) Put(ctx context.Context, tx pgx.Tx, to Receiver, n Notice) (int64, error)
 func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error)
@@ -887,6 +888,12 @@ Rules:
    `for update skip locked`; a channel is cleared when `send` returns nil. At
    least once: a channel can be handed over again if the process stops between
    `send` and the commit. Failed channels stay; their errors are joined.
+5. A panic in a kind's functions, in the message that `Also` makes, or in `send`
+   is an error of that one notice (A14): `Entry.Err` in the lists, and in `Relay` one
+   of the joined errors, with the notice kept and tried once a round as any that fails.
+   The log has the kind's key, the notice's id and the stack, once for each
+   place (texts, `Also`, `send`) of a kind and `Box`. Neither has what the panic said, only its
+   type, unless the Go runtime said it: an app's words may hold the notice.
 
 ## 10. Out of v0.1
 
@@ -990,3 +997,4 @@ Rules:
 | 2026-12-28 | **A11** (epistemer; [ADR 0009](adr/0009-fcm.md); `fcm/v0.1.0`, `messagesschema/v0.4.0`): a new nested module, `messages/fcm` (§5.2.4), a `Push` transport to Android and iOS apps through Firebase Cloud Messaging, and `messagesschema.FCM()` with its one key. Additive: nothing in the existing modules changes, and an app that doesn't import it gets no dependency. |
 | 2027-01-02 | **A12**, proposed 2027-01-02, for epistemer to lock before the release: `Record.Reason` of the new type `Reason` says why a message is `Failed`, with the values that `Event.Reason` has. An app that learns what became of a message from `Record` couldn't tell an address that the provider refuses for good from a fault that outlasted the retries, and asked again for nothing. Rules: (1) set for `Failed` alone, since every other state says it by itself; (2) never the transport's words, which may hold the address; (3) the outbox's layout stays 1: a new protobuf field, which an older version ignores, and a failed record without it, or with a word that this version doesn't know, reads as `""`; (4) the four constants stay untyped, so `Event.Reason` stays a string and no existing code changes. Additive, but that a `Record` literal without field names no longer compiles. |
 | 2027-01-02 | **A13**, proposed 2027-01-02, for epistemer to lock before the release: `Messages.Erase(ctx, subject) (int, error)` removes every message tagged with `subject`, for an app that forgets somebody. Rules: (1) by the tag and not by the address, since a record never holds an address: the stored body, which does, goes when the message ends, and then the tag is what leads to a person. An untagged message isn't found; (2) every state, on disk and in memory; a waiting message is never sent, and one that is being sent may arrive and isn't tried again; (3) no Event, so that no recorder writes of the person anew; (4) at most 500 records to a transaction, `ctx` asked between two, and safe to repeat; (5) `""` is `ErrInvalidSubject`; (6) free pages keep the bytes until `Compact`, as for every deletion (§2 item 3). Additive. |
+| 2027-01-02 | **A14**, proposed 2027-01-02, for epistemer to lock before the release: `messages/inbox` recovers a notice that panics (§9a rule 5), and `inbox.WithLogger(l *slog.Logger) Option` says where its stack is logged, as `messages.WithLogger` does for the delivery loop. Without the option the log is `slog.Default()`. A panic ended the program in `Relay`, and failed the whole page in `List` and `ListUnread`. Additive: no existing signature and nothing in `Schema` changes. |

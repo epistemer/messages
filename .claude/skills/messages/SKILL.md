@@ -1,6 +1,8 @@
 ---
 name: messages
 description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and push notifications (Web Push, and phones through Firebase) rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Erase, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, messages/fcm, WithKey, CheckKey, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush, FCM), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
+
+description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and push notifications (Web Push, and phones through Firebase) rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, messages/fcm, WithKey, CheckKey, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush, FCM), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.WithLogger, inbox.Schema), or testing delivery with messagestest.
 ---
 
 # Using messages
@@ -301,6 +303,10 @@ _, err = box.Relay(ctx, pool, 0, func(ctx context.Context, to inbox.Receiver, ch
   pages, which leaves them short, and never query the `inbox` table yourself.
   Page both with `before` set to the last entry's `ID`, even if that entry has
   been marked read since.
+- A notice that panics, in any function of its kind or in `send`, costs itself alone
+  (since A14): `Entry.Err` in the lists, one of `Relay`'s errors, tried again once a
+  round. Don't recover it yourself. The stack is logged once per kind, to
+  `inbox.New(inbox.WithLogger(l))` or `slog.Default()`.
 - `Relay` is at least once per channel; a failed channel stays for the next
   call, and failing notices never block newer ones (v0.1.1). `MarkAllRead` and
   `Erase` return rows changed. Inbox errors (`ErrReceiver`, `ErrNotice`,

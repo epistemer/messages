@@ -35,7 +35,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -192,8 +195,9 @@ type Entry struct {
 	ReadAt time.Time // Zero while unread.
 
 	// Err is set, and Title, Text and Link are empty, when the notice can't
-	// be rendered: its kind is no longer declared (ErrUnknownKind) or its
-	// data no longer fits the kind's type. The rest of the list is unharmed.
+	// be rendered: its kind is no longer declared (ErrUnknownKind), its data
+	// no longer fits the kind's type, or one of the kind's functions panics.
+	// The rest of the list is unharmed.
 	Err error
 }
 
@@ -234,17 +238,79 @@ func WithClock(now func() time.Time) Option {
 	return func(b *Box) { b.now = now }
 }
 
+// WithLogger sets where the Box logs a kind of notice that panics: its key,
+// the notice's id and the stack, once for each place where the kind is
+// called, and not what the panic said, which may be the notice. The default
+// is slog.Default().
+func WithLogger(l *slog.Logger) Option {
+	return func(b *Box) {
+		if l != nil {
+			b.log = l
+		}
+	}
+}
+
 // Box reads and writes the inbox table.
 type Box struct {
 	now func() time.Time
+	log *slog.Logger
 
 	mu      sync.Mutex
-	relayed int64 // the last notice Relay looked at: the next call goes on after it
+	relayed int64          // the last notice Relay looked at: the next call goes on after it
+	logged  map[fault]bool // the faults that are in the log already
+}
+
+// fault is where a kind of notice panicked.
+type fault struct {
+	kind string
+	in   place
+}
+
+// place is what was called when a notice panicked.
+type place string
+
+const (
+	inTexts place = "Title, Text or Link"
+	inAlso  place = "Also"
+	inSend  place = "Send" // the app's function, with the message's own texts
+)
+
+// try calls f, which calls functions of the app's for a notice, and returns a
+// panic in it as an error of that notice alone. An app's own words in a panic
+// may hold the notice, so only those of the Go runtime, such as an index out
+// of range, are quoted; of any other its type is named.
+func (b *Box) try(key string, id int64, in place, f func() error) (err error) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		what := fmt.Sprintf("%T", p)
+		if e, ok := p.(runtime.Error); ok {
+			what = e.Error()
+		}
+		err = fmt.Errorf("inbox: %s panicked in %s: %s", key, in, what)
+
+		b.mu.Lock()
+		at := fault{kind: key, in: in}
+		said := b.logged[at]
+		if !said {
+			if b.logged == nil {
+				b.logged = map[fault]bool{}
+			}
+			b.logged[at] = true // once: a notice that always panics does so at every Relay
+		}
+		b.mu.Unlock()
+		if !said {
+			b.log.Error("inbox: a notice panicked", "kind", key, "notice", id, "in", string(in), "panic", what, "stack", string(debug.Stack()))
+		}
+	}()
+	return f()
 }
 
 // New returns a Box.
 func New(opts ...Option) *Box {
-	b := &Box{now: time.Now}
+	b := &Box{now: time.Now, log: slog.Default()}
 	for _, o := range opts {
 		o(b)
 	}
@@ -287,7 +353,7 @@ const (
 // newest when before is zero or less: pass the last Entry's ID for the next
 // page.
 func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error) {
-	return list(ctx, q, to, before, limit, "")
+	return b.list(ctx, q, to, before, limit, "")
 }
 
 // ListUnread is List with only the notices not marked read. A page is full
@@ -295,14 +361,14 @@ func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, li
 // them, and marking notices read between two pages, the last Entry's too,
 // neither repeats nor skips another.
 func (b *Box) ListUnread(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error) {
-	return list(ctx, q, to, before, limit, " and read_at is null")
+	return b.list(ctx, q, to, before, limit, " and read_at is null")
 }
 
 // list is List and ListUnread. where is SQL that narrows the receiver's
 // notices: "" for all of them, or a constant that starts with " and ". It is
 // text in the query and not a parameter, so that a partial index can serve
 // it.
-func list(ctx context.Context, q Querier, to Receiver, before int64, limit int, where string) ([]Entry, error) {
+func (b *Box) list(ctx context.Context, q Querier, to Receiver, before int64, limit int, where string) ([]Entry, error) {
 	if !receiver(to) {
 		return nil, ErrReceiver
 	}
@@ -338,7 +404,10 @@ func list(ctx context.Context, q Querier, to Receiver, before int64, limit int, 
 		if k, ok := lookup(e.Kind); !ok {
 			e.Err = fmt.Errorf("%w: %s", ErrUnknownKind, e.Kind)
 		} else {
-			e.Title, e.Text, e.Link, e.Err = k.render(ctx, []byte(data))
+			e.Err = b.try(e.Kind, e.ID, inTexts, func() (err error) {
+				e.Title, e.Text, e.Link, err = k.render(ctx, []byte(data))
+				return err
+			})
 		}
 		out = append(out, e)
 	}
@@ -424,7 +493,8 @@ type Send func(ctx context.Context, to Receiver, ch messages.Channel, m messages
 // marked relayed when send returns nil; if the process stops between the two,
 // that channel is handed over again: at least once. A channel whose send
 // fails stays for a later call; Relay goes on with the others and returns
-// the errors joined.
+// the errors joined. A panic in a kind's Also, in its message's texts or in
+// send is such an error, so it costs its own notice and no other.
 func (b *Box) Relay(ctx context.Context, db Beginner, limit int, send Send) (int, error) {
 	if limit <= 0 {
 		limit = DefaultLimit
@@ -497,7 +567,11 @@ func (b *Box) relayOne(ctx context.Context, db Beginner, last, upto int64, send 
 	if !ok {
 		return 0, id, fmt.Errorf("%w: %s (notice %d)", ErrUnknownKind, key, id)
 	}
-	msg, err := k.also([]byte(data))
+	var msg messages.Message
+	err = b.try(key, id, inAlso, func() (err error) {
+		msg, err = k.also([]byte(data))
+		return err
+	})
 	if err != nil {
 		return 0, id, fmt.Errorf("inbox: relay notice %d: %w", id, err)
 	}
@@ -507,7 +581,7 @@ func (b *Box) relayOne(ctx context.Context, db Beginner, last, upto int64, send 
 		if left&ch == 0 {
 			continue
 		}
-		if err := send(ctx, to, ch, msg); err != nil {
+		if err := b.try(key, id, inSend, func() error { return send(ctx, to, ch, msg) }); err != nil {
 			errs = append(errs, fmt.Errorf("inbox: relay notice %d by %s: %w", id, ch, err))
 			continue
 		}

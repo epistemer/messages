@@ -89,6 +89,25 @@
   transport, on the caller's goroutine, so a panic there stays the caller's, as `jobs` and
   `net/http` expect. `messages/inbox` has the same fault in `Relay`, fixed by itself.
 
+## 2027-01-02: a notice that panics (A14, proposed)
+
+- **What:** one stored notice whose text or `Also` panics on its data ended the program at the
+  next `Relay`, and again after each start, because the notice was still there. None
+  behind it went out. In `List` it failed its reader's whole page.
+- **Now:** it is an error of that one notice, where one whose data no longer decodes had been
+  handled from the start. It is tried once a round, as any notice that fails, since a
+  release may mend it. The error that each `Relay` returns is one short line, and the stack
+  is logged once for each kind and place.
+- *How it got in:* a kind's functions were taken to fail only by what they return, and they
+  return no error. That they run on what an older version stored was thought of for the
+  decoding alone.
+- *Why nothing caught it:* no test's kind panicked. Three do now, in each function of a kind,
+  in the message's own texts, and in `send`.
+- **Decided for you (defaults):** no wait that grows with each failure, and no end to the
+  tries. That needs a column in an app's table, and one row read each round costs little.
+- **Looked for the same in the root:** its loop has it too, with a transport, fixed by itself.
+- **Waiting on you:** the lock of A14 (`inbox.WithLogger`) before the release.
+
 ## 2026-12-27: the review of `Deliver` (A10)
 
 - **Reviewed** by Gemini Neon (High): nothing held the release of v0.6.0, and four
