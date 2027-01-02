@@ -38,6 +38,11 @@ message Record {
   // is about. Empty when none. Added in layout 1 by messages A6; a record
   // written before it reads as an empty one.
   string subject = 8;
+  // Why the message failed: a messages.Reason, such as "undeliverable", stored
+  // as it is, like the state. Never the provider's words, which may hold an
+  // address. Empty while it hasn't failed, and in a failed record written
+  // before this field was added in layout 1.
+  string reason = 9;
 }
 
 // Body is the value of bodies/<id>. It exists while the message is queued.

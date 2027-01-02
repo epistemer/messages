@@ -1,5 +1,113 @@
 # Status
 
+## 2027-01-02: `messages/fcm`, points that were left for v0.1.1
+
+- **Which refusal means a dead address:** the words "registration token" were looked for in
+  the 200 bytes of Firebase's text that go in the error, and under any status. A refusal
+  that says it later was `Permanent`, so the app kept the address; one that isn't a 400 would
+  have cost an app a good address.
+  - *How it got in:* the text was cut before it was read, and the status was asked about
+    for everything but the address.
+  - *Why nothing caught it:* each refusal in the tests was short and had the status that
+    Firebase documents. `TestWhatEachRefusalIs` has a long one and two of other statuses now.
+- **Waiting for an access token:** one message held a lock while it asked Google, so that
+  many would ask once. Whoever waited for the lock couldn't leave when its own context
+  ended, and a first one that gave up had the next ask again.
+  - *How it got in:* a mutex knows no context, and "ask once" was the only thing wanted of it.
+  - *Why nothing caught it:* the test of many messages at once has a Google that answers
+    at once. `TestWhoeverWaitsForAnAccessTokenMayLeave` has one that doesn't.
+  - Now the request runs by itself for 10 seconds at most. It is the package's first
+    goroutine of its own, so a client that panics there is an error and not the program's end.
+- **A replaced key:** the next message reads the new key and fails with `ErrKey` if it is no
+  key, and it always did: nothing was sent with the old one. But the old key and its access
+  token stayed in memory until a good key came. Both go at once now, and a token that
+  was being fetched for the old key isn't kept.
+  - *How it got in:* the new key was parsed before the old one was let go.
+  - *Why nothing caught it:* the tests looked at what was sent, and not at what is held.
+  - A store that can't be read at the moment is not a replacement: the key stays in memory
+    for when it can, and messages wait.
+- **Tests:** the one that no error shows the key looked for `PRIVATE` in errors about a value
+  without it. `TestAnErrorNeverShowsTheKey` breaks a whole key file in seven ways. One more
+  replaces the key four times while eight senders run, under the race detector.
+- **Looked for the same in `webpush`:** its keys are read once, at the start, and it waits for
+  nothing that is shared.
+- **Next:** the other family's review, the merge, then the tag `fcm/v0.1.1`.
+
+## 2027-01-02: `Erase`, for an app that forgets somebody (A13, proposed)
+
+- **Asked for:** the address that a message went to was thought to stay for `retention` after
+  it was sent, also when its person is erased meanwhile.
+- **Looked up first, and it isn't so:** the address is in the stored body, which goes in the
+  transaction that ends the message. The record that stays has no address and never had.
+  `TestWhatAnEndedMessageLeaves` reads every stored value for it. What does stay is the
+  `WithSubject` tag, with the kind and the times; and a message that still waits is stored
+  whole, address and text, and would be sent to somebody who is erased.
+- **Landed:** `Erase(ctx, subject)` for both.
+- **Decided for you (defaults):**
+  - By subject and not by address. An address would find only what waits, and the same person
+    has several. So an app tags what it sends, and a tag says what kind of id it is
+    (`customer:42`): one that customers and staff could share would erase both.
+  - The `Recorder` hears nothing. A `Cancelled` event for each waiting message would have
+    an app write about the person whom it has just erased.
+  - No index: it reads all records, in batches of 500, because it runs seldom and a record
+    lives a week.
+- **Not done:** bbolt can't wipe its free pages, so the bytes stay in the file until they are
+  written over. `Compact` leaves them behind, as the guide says.
+- **Waiting on you:** the lock of A13 before the release.
+
+## 2027-01-02: why a message wasn't sent (A12, proposed)
+
+- **Asked for:** an app that looks a message up with `Record` saw `Failed` and no more, so it
+  asked again for an address that the provider refuses for good, as for a provider that was away.
+- **Landed:** `Record.Reason`. The reason was known where the message ends and went to the
+  `Recorder` alone; now it is stored beside the state in the same transaction.
+- **Decided for you (defaults):**
+  - The four values that `Event.Reason` has, and no others: `Expired`, `Cancelled` and `Lost`
+    are states and say it by themselves, and `Attempts` says whether an expired message was tried.
+  - The constants have no type, so they fit both fields. Giving `Event.Reason` the type `Reason`
+    too would be neater, and would break a program that passes it on as a string.
+  - What the provider wrote is never stored, because it may hold the address.
+- **Files:** the layout stays 1. v0.6.1 opened a file with reasons in it and sent from it.
+- **Waiting on you:** the lock of A12 before the release.
+
+## 2027-01-02: a transport that panics
+
+- **What:** a panic in `Transport.Deliver` on the loop's goroutine ended the program. The message
+  had its attempt counted before, so the next start tried it again and ended too, until its
+  attempts were used up. Every other message waited for that.
+- **Now:** it is a fault of that one message. It is logged with its stack, and retried with
+  the usual wait and limits. What the panic said isn't logged, only its type, unless the
+  Go runtime says it: an app's own words may hold the message or the address (interface 2, item 4).
+- **A `Recorder`** was recovered already, and silently: an app whose recorder failed each
+  time had nothing that said so. It is logged now.
+- *How it got in:* the loop was written for transports that return errors, and the one
+  `recover` in it was for the other callback, from a review.
+- *Why nothing caught it:* no test had a transport that panics, and the recorder's asked only
+  that `Flush` goes on. `TestATransportThatPanics`, `TestRunOutlivesATransportThatPanics` and
+  `TestARecorderThatPanicsIsLogged` do now.
+- **Looked for the same elsewhere:** texts are rendered in `Send`, and `Deliver` calls the
+  transport, on the caller's goroutine, so a panic there stays the caller's, as `jobs` and
+  `net/http` expect. `messages/inbox` has the same fault in `Relay`, fixed by itself.
+
+## 2027-01-02: a notice that panics (A14, proposed)
+
+- **What:** one stored notice whose text or `Also` panics on its data ended the program at the
+  next `Relay`, and again after each start, because the notice was still there. None
+  behind it went out. In `List` it failed its reader's whole page.
+- **Now:** it is an error of that one notice, where one whose data no longer decodes had been
+  handled from the start. It is tried once a round, as any notice that fails, since a
+  release may mend it. The error that each `Relay` returns is one short line, and the stack
+  is logged once for each kind and place.
+- *How it got in:* a kind's functions were taken to fail only by what they return, and they
+  return no error. That they run on what an older version stored was thought of for the
+  decoding alone.
+- *Why nothing caught it:* no test's kind panicked. Three do now, in each function of a kind,
+  in the message's own texts, and in `send`.
+- **Decided for you (defaults):** no wait that grows with each failure, and no end to the
+  tries. That needs a column in an app's table, and one row read each round costs little.
+- **Looked for the same in the root:** its loop has it too, with a transport, fixed by itself.
+- **Waiting on you:** the lock of A14 (`inbox.WithLogger`) before the release.
+
 ## 2026-12-27: the review of `Deliver` (A10)
 
 - **Reviewed** by Gemini Neon (High): nothing held the release of v0.6.0, and four

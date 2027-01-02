@@ -99,7 +99,12 @@ type Record struct {
 	// The sender's opaque tag (messages.Message.WithSubject): who the message
 	// is about. Empty when none. Added in layout 1 by messages A6; a record
 	// written before it reads as an empty one.
-	Subject       string `protobuf:"bytes,8,opt,name=subject,proto3" json:"subject,omitempty"`
+	Subject string `protobuf:"bytes,8,opt,name=subject,proto3" json:"subject,omitempty"`
+	// Why the message failed: a messages.Reason, such as "undeliverable", stored
+	// as it is, like the state. Never the provider's words, which may hold an
+	// address. Empty while it hasn't failed, and in a failed record written
+	// before this field was added in layout 1.
+	Reason        string `protobuf:"bytes,9,opt,name=reason,proto3" json:"reason,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -186,6 +191,13 @@ func (x *Record) GetUpdated() *timestamppb.Timestamp {
 func (x *Record) GetSubject() string {
 	if x != nil {
 		return x.Subject
+	}
+	return ""
+}
+
+func (x *Record) GetReason() string {
+	if x != nil {
+		return x.Reason
 	}
 	return ""
 }
@@ -576,7 +588,7 @@ var File_messages_records_proto protoreflect.FileDescriptor
 
 const file_messages_records_proto_rawDesc = "" +
 	"\n" +
-	"\x16messages_records.proto\x12\x11messages.store.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9a\x02\n" +
+	"\x16messages_records.proto\x12\x11messages.store.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb2\x02\n" +
 	"\x06Record\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x124\n" +
@@ -585,7 +597,8 @@ const file_messages_records_proto_rawDesc = "" +
 	"\battempts\x18\x05 \x01(\x03R\battempts\x124\n" +
 	"\acreated\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x124\n" +
 	"\aupdated\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\aupdated\x12\x18\n" +
-	"\asubject\x18\b \x01(\tR\asubject\"\xf9\x02\n" +
+	"\asubject\x18\b \x01(\tR\asubject\x12\x16\n" +
+	"\x06reason\x18\t \x01(\tR\x06reason\"\xf9\x02\n" +
 	"\x04Body\x127\n" +
 	"\benvelope\x18\x01 \x01(\v2\x1b.messages.store.v1.EnvelopeR\benvelope\x12<\n" +
 	"\ffirst_due_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +

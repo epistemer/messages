@@ -257,9 +257,20 @@ type Record struct {
 	Created  time.Time // Clock time when Send accepted the message.
 	Updated  time.Time // Clock time of the most recent claim or state transition.
 	Subject  string    // The sender's opaque tag from Message.WithSubject (who the message is about), or "". Not the mail subject line.
+	Reason   Reason    // Why a Failed message failed, or "": it hasn't failed, or a version of messages without this field stopped it.
 }
 
-// Transport delivers a single rendered Envelope on its channel.
+// Reason is why a message is Failed: ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit or
+// ReasonCorrupt. After the first two the provider has refused the message for good, and sending the
+// same again is for nothing. ReasonRetryLimit is a fault that lasted longer than messages.retry allows,
+// as is the state Expired of a message with Attempts: a new message may arrive.
+//
+// It is never what the transport said, which may hold the address.
+type Reason string
+
+// Transport delivers a single rendered Envelope on its channel. One that panics in the delivery loop is
+// logged, without what it said, and the message is tried again as after any other fault. In
+// Messages.Deliver a panic is the caller's.
 type Transport interface {
 	Deliver(ctx context.Context, e Envelope) error
 }

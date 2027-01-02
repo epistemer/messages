@@ -46,6 +46,7 @@ func encodeRecord(r Record) ([]byte, error) {
 		Created:  timestamp(r.Created),
 		Updated:  timestamp(r.Updated),
 		Subject:  r.Subject,
+		Reason:   string(r.Reason),
 	})
 }
 
@@ -67,6 +68,9 @@ func decodeRecord(key, raw []byte) (Record, error) {
 		Updated:  fromTimestamp(pb.GetUpdated()),
 		Subject:  pb.GetSubject(),
 	}
+	if r.State == Failed {
+		r.Reason = knownReason(pb.GetReason())
+	}
 	if err := r.fits(key); err != nil {
 		return Record{}, err
 	}
@@ -74,6 +78,25 @@ func decodeRecord(key, raw []byte) (Record, error) {
 		return Record{}, fmt.Errorf("messages: outbox record %s has an invalid subject tag", key)
 	}
 	return r, nil
+}
+
+// subjectOf is the tag in a stored record, also in one that decodeRecord refuses, or "".
+func subjectOf(raw []byte) string {
+	var pb storepb.Record
+	if proto.Unmarshal(raw, &pb) != nil {
+		return ""
+	}
+	return pb.GetSubject()
+}
+
+// knownReason is a stored reason, or "" for none and for one that a newer version of messages
+// declared: to this one it isn't known.
+func knownReason(s string) Reason {
+	switch s {
+	case ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit, ReasonCorrupt:
+		return Reason(s)
+	}
+	return ""
 }
 
 // fits reports whether r can be the record stored under key. The channel

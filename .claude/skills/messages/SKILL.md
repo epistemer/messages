@@ -1,6 +1,6 @@
 ---
 name: messages
-description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and push notifications (Web Push, and phones through Firebase) rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, messages/fcm, WithKey, CheckKey, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush, FCM), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.Schema), or testing delivery with messagestest.
+description: How to use messages (github.com/epistemer/messages), neozp's outgoing message package for email, SMS, and push notifications (Web Push, and phones through Firebase) rendered in the recipient's locale through i18n and delivered by a bbolt outbox, plus an in-app inbox in the app's PostgreSQL (messages/inbox). Use it when declaring message kinds (messages.Declare, Spec[D], Kind.Key, EmailLayout), sending or scheduling messages (Send, Deliver, Each, NotBefore, NotAfter, WithSubject, Cancel, Record, Erase, Flush, Run, Compact), opening the outbox (OpenOutbox, messages.outbox), handling bearer secrets off disk (Secret: true, Lost state), wiring email, file, push, or custom HTTP transports (messages/smtp, messages/dir, messages/wire, messages/webpush, messages/fcm, WithKey, CheckKey, Permanent, Undeliverable, RetryAfter, Recorder, Event.Subject), adding messagesschema to a cfgx schema (Group, GroupWith, Defaults, DirAt, WebPush, FCM), wiring auth.Sender with messages/authmessages, keeping in-app notices (inbox.Declare, Box.Put in the caller's pgx transaction, List, ListUnread, Unread, MarkRead, MarkAllRead, Erase, Relay to other channels, inbox.WithLogger, inbox.Schema), or testing delivery with messagestest.
 ---
 
 # Using messages
@@ -144,9 +144,18 @@ id, err := m.Send(ctx, messages.Recipient{
   `messages.New` accepts a nil translator (English defaults), e.g. for `seed`.
 - **Inspecting, cancelling, compacting:** `m.Record(ctx, id)` returns the
   bodyless, addressless `Record` (`Queued`, `Sent`, `Failed`, `Expired`,
-  `Cancelled`, `Lost`). `m.Cancel(ctx, id)` withdraws an unclaimed `Queued`
+  `Cancelled`, `Lost`). For a `Failed` one `Record.Reason` (type `Reason`, since A12)
+  says why, with `Event.Reason`'s constants: `ReasonUndeliverable` and
+  `ReasonPermanent` are for good, so don't send the same again; after
+  `ReasonRetryLimit`, or `Expired` with `Attempts`, a new message may arrive. `""`
+  isn't known. `m.Cancel(ctx, id)` withdraws an unclaimed `Queued`
   message. `m.Compact(dst)` compacts the outbox into another `*bbolt.DB` to
   reclaim freed pages holding deleted bodies.
+- **Forgetting somebody (since A13):** `n, err := m.Erase(ctx, subject)` removes every
+  message tagged with that `WithSubject`, waiting ones too, which are then never
+  sent; no `Event` follows. It finds nothing without a tag, and a tag shared by two
+  kinds of people erases both, so tag every message and say what the id is of:
+  `customer:42`. Stop sending to them first. Call it again after an error.
 
 ## Knowing how it went: `Deliver`
 
@@ -236,8 +245,9 @@ m, err := messages.New(db, cfg, tr,
   account's key file, whole: `messagesschema.FCM()` (`messages.fcm.key`), or
   `fcm.WithKey(func(ctx) (cfgx.Secret, error))` where people type it on a page
   while the app runs (check it there with `fcm.CheckKey`, whose `ErrKey` is
-  public). A dead token → `Undeliverable`, 429/503 → `RetryAfter`, any other 400 →
-  `Permanent`. A refused or missing key is a plain error: messages wait for
+  public; messages after a replacement never use the old key, even while the new
+  one is broken). A dead token → `Undeliverable`, 429/503 → `RetryAfter`, any
+  other 400 → `Permanent`. A refused or missing key is a plain error: messages wait for
   it, so offer push only once there is a key. ADR 0009.
 - **Custom transports (`Transport` / `TransportFunc`):** send `string(e.ID)` as
   the provider's idempotency key. Return `messages.Undeliverable(err)` for a
@@ -291,6 +301,10 @@ _, err = box.Relay(ctx, pool, 0, func(ctx context.Context, to inbox.Receiver, ch
   pages, which leaves them short, and never query the `inbox` table yourself.
   Page both with `before` set to the last entry's `ID`, even if that entry has
   been marked read since.
+- A notice that panics, in any function of its kind or in `send`, costs itself alone
+  (since A14): `Entry.Err` in the lists, one of `Relay`'s errors, tried again once a
+  round. Don't recover it yourself. The stack is logged once per kind, to
+  `inbox.New(inbox.WithLogger(l))` or `slog.Default()`.
 - `Relay` is at least once per channel; a failed channel stays for the next
   call, and failing notices never block newer ones (v0.1.1). `MarkAllRead` and
   `Erase` return rows changed. Inbox errors (`ErrReceiver`, `ErrNotice`,

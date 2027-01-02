@@ -5,6 +5,42 @@ All notable changes to this module and its nested modules (`webpush`, `fcm`,
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `Record.Reason`, of the new type `Reason`: why a `Failed` message failed, with the values
+  that `Event.Reason` has. After `ReasonUndeliverable` and `ReasonPermanent` the same message
+  is refused again; after `ReasonRetryLimit` a new one may arrive. It is `""` for a message
+  that hasn't failed and for one that an older version stopped. An older version still opens
+  the outbox (amendment A12, proposed).
+- `Messages.Erase(ctx, subject)` removes every message tagged with `WithSubject(subject)`,
+  for when the app forgets somebody: their records, and what still waits, which is then never
+  sent. The `Recorder` is told of none. The address of a message was never kept after the
+  message ended, only the tag was (amendment A13, proposed).
+- `inbox.WithLogger`: where a `Box` logs a kind of notice that panics, `slog.Default()`
+  without it (amendment A14, proposed).
+
+### Fixed
+- `messages/fcm`: a refusal says that the address is dead only with HTTP 400, and its whole
+  text is read for it. It was looked for in the first 200 bytes, whatever the status was.
+- `messages/fcm`: a message whose context ends while an access token is fetched returns at
+  once. It waited for the one that fetches it, and when that one gave up the next had to
+  ask again. One request serves all who wait now, and has 10 seconds of its own.
+- `messages/fcm`: a key that was replaced is forgotten at the next message, with its access
+  token, also where the new key is broken or empty. It stayed in memory, unused, until the
+  next good one. Messages wait with `ErrKey` until then, as before.
+- A transport that panics while `Run` or `Flush` delivers no longer ends the program: the
+  message is tried again as after any other fault, until its attempts are used up, and the
+  others go out. The log has the kind, the ID and the stack, and not what the panic said.
+- A `Recorder` that panics is in the log the same way. It was recovered without a word.
+- `messages/inbox`: a notice whose `Also`, or the message it makes, panics no longer ends the
+  program in `Relay`. It is an error of that notice, which stays and is tried once a round,
+  as any that fails, and the others go out. The same holds for a `Send` that panics.
+- `messages/inbox`: a notice whose `Title`, `Text` or `Link` panics has `Entry.Err` in `List`
+  and `ListUnread`, and its reader gets the rest of the page.
+- The stack is logged once for each kind and place, and neither the log nor the error has
+  what the panic said.
+
 ## [v0.6.1, authmessages/v0.3.2] - 2026-12-28
 
 ### Fixed

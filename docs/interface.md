@@ -58,7 +58,9 @@
    §5.5).** No transport writes messages to the log. Operational logs (`slog`)
    name only `id`, `kind`, `channel`, and a masked recipient address
    (`a***@example.com`, `+20***4567`), never a subject, body, token, or raw
-   transport error string. `Recorder` events carry only an error kind in
+   transport error string. A transport or `Recorder` that panics is logged with its
+   stack and the type of what it panicked with, or the words of the Go runtime
+   where those are it. `Recorder` events carry only an error kind in
    `Event.Reason`, and include `Event.Address` solely on `Undeliverable`
    events so the app can remove a dead email address or push token (§5.3,
    §5.5).
@@ -284,6 +286,26 @@ func (m *Messages) Flush(ctx context.Context) error
 // Record returns the current delivery metadata for id without its body or recipient address, or ErrNotFound.
 func (m *Messages) Record(ctx context.Context, id ID) (Record, error)
 
+// Erase removes every message tagged with subject (Message.WithSubject), whatever became of it, and
+// returns how many: for when the app forgets somebody. With the Record goes the stored body, which holds
+// the address, the name and the text while a message is waiting; after that only the Record is left, and
+// the tag is all in it that leads to a person. So a message sent without a tag isn't found: nothing says
+// whose it is.
+//
+// A message that is waiting is never sent. One that is being sent at this moment may still arrive, and
+// isn't tried again. Record and Cancel answer ErrNotFound for all of them, and the Recorder is told of
+// none, so that nothing about the subject is written anew: only the Event of a message that ended just
+// before Erase may still be on its way. A message sent while Erase runs may stay, so stop sending to the
+// subject first.
+//
+// It deletes a few hundred records to a transaction, so that sending goes on beside it. When ctx ends it
+// returns ctx's error and how many were erased until then. Call it again, then or at any time: what is
+// gone is gone. An empty subject, or one that WithSubject wouldn't take, is ErrInvalidSubject.
+//
+// As with every deletion, bbolt keeps the bytes in free pages until it writes over them: Compact leaves
+// them behind. It must not be called inside an open write transaction on the outbox's bbolt.DB.
+func (m *Messages) Erase(ctx context.Context, subject string) (int, error)
+
 // Compact compacts the outbox bbolt file into dstPath using bbolt.Compact to reclaim freed pages containing deleted ordinary message bodies (ADR 0003).
 func (m *Messages) Compact(dst *bbolt.DB) error
 
@@ -309,7 +331,16 @@ type Record struct {
 	Created  time.Time // Clock time when Send accepted the message.
 	Updated  time.Time // Clock time of the most recent claim or state transition.
 	Subject  string    // The sender's opaque tag from Message.WithSubject (who the message is about), or "". Not the mail subject line (A6).
+	Reason   Reason    // Why a Failed message failed, or "": it hasn't failed, or a version of messages without this field stopped it (A12).
 }
+
+// Reason is why a message is Failed: ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit or
+// ReasonCorrupt. After the first two the provider has refused the message for good, and sending the
+// same again is for nothing. ReasonRetryLimit is a fault that lasted longer than messages.retry allows,
+// as is the state Expired of a message with Attempts: a new message may arrive.
+//
+// It is never what the transport said, which may hold the address (A12).
+type Reason string
 ```
 
 ### 5.2 Transports and error classification
@@ -317,7 +348,9 @@ type Record struct {
 ```go
 package messages
 
-// Transport delivers a single rendered Envelope on its channel.
+// Transport delivers a single rendered Envelope on its channel. One that panics in the delivery loop is
+// logged, without what it said, and the message is tried again as after any other fault. In
+// Messages.Deliver a panic is the caller's.
 type Transport interface {
 	Deliver(ctx context.Context, e Envelope) error
 }
@@ -497,7 +530,8 @@ func WithHTTPClient(c *http.Client) Option
 
 // WithKey reads the key from somewhere else than cfg, which may be nil then: a store where
 // people change it while the app runs. It is called for each message. While it gives an
-// error, or a key that is empty or wrong, messages wait and are tried again.
+// error, or a key that is empty or wrong, messages wait and are tried again: none that
+// begins after a key was replaced uses the old one, also where the new one is no key (ErrKey).
 func WithKey(key func(ctx context.Context) (cfgx.Secret, error)) Option
 
 // Transport delivers Push envelopes through Firebase Cloud Messaging to Android and iOS
@@ -514,10 +548,12 @@ func CheckKey(key cfgx.Secret) error
 func (t *Transport) Deliver(ctx context.Context, e messages.Envelope) error
 ```
 
-What Firebase answers: `UNREGISTERED`, or a refusal that names the token, is
+What Firebase answers: `UNREGISTERED`, or a 400 that names the token, is
 `Undeliverable`; any other 400 is `Permanent`; 429 and 503 are `RetryAfter`, a minute
 where no time is named; a refused key (401, 403, another 404) is a plain error, so messages
-wait until somebody mends it. More than 4096 bytes of title, body and data never leave.
+wait until somebody mends it. The messages of one key share its access token: one request
+gets it, in 10 seconds at most, and each message that waits for it leaves when its own
+context ends. More than 4096 bytes of title, body and data never leave.
 
 ### 5.3 Recorder
 
@@ -525,6 +561,7 @@ wait until somebody mends it. More than 4096 bytes of title, body and data never
 package messages
 
 // Recorder receives terminal state transitions from the delivery loop outside any bbolt transaction.
+// One that panics is logged, and isn't told of that transition again.
 type Recorder interface {
 	Record(ctx context.Context, e Event)
 }
@@ -547,6 +584,8 @@ type Event struct {
 	Reason  string    // Fixed reason token (ReasonUndeliverable, ReasonPermanent, ReasonRetryLimit, ReasonCorrupt, or ""); never raw transport error text.
 }
 
+// The reasons of a Failed message. They have no type of their own, so they are compared with
+// Event.Reason, a string, as well as with Record.Reason, a Reason.
 const (
 	ReasonUndeliverable = "undeliverable"        // Transport marked the address or token Undeliverable.
 	ReasonPermanent     = "permanent"            // Transport returned a Permanent error.
@@ -562,7 +601,7 @@ Every public error is declared at package level with `github.com/epistemer/error
 
 | Variable | Key | English text | Kind | Meaning |
 |---|---|---|---|---|
-| `ErrNotFound` | `errors.messages.not_found` | `message not found` | `errors.NotFound` | `Record` or `Cancel` was given an unknown (or pruned) `ID`. |
+| `ErrNotFound` | `errors.messages.not_found` | `message not found` | `errors.NotFound` | `Record` or `Cancel` was given an unknown (or pruned or erased) `ID`. |
 | `ErrNotQueued` | `errors.messages.not_queued` | `message is no longer queued` | `errors.Conflict` | `Cancel` was called on a message that is currently claimed in flight or already in a terminal state. |
 | `ErrChannelNotAllowed` | `errors.messages.channel_not_allowed` | `channel is not allowed for this message kind` | `errors.Invalid` | `Recipient.Channel` is not a single bit in `Spec.Channels`. |
 | `ErrNoTransport` | `errors.messages.no_transport` | `no transport is configured for this channel` | `errors.Unavailable` | `Send` was given a `Recipient.Channel` without a registered `Transport`. |
@@ -804,12 +843,13 @@ type Entry struct {
 	Kind              string
 	Title, Text, Link string    // rendered with the lister's context
 	At, ReadAt        time.Time // ReadAt is zero while unread
-	Err               error     // ErrUnknownKind or a decoding error; texts empty
+	Err               error     // ErrUnknownKind, a decoding error or a panic in the kind's functions; texts empty
 }
 func (e Entry) Read() bool
 
 func New(opts ...Option) *Box
 func WithClock(now func() time.Time) Option
+func WithLogger(l *slog.Logger) Option // where a kind that panics is logged; slog.Default() without it (A14)
 
 func (b *Box) Put(ctx context.Context, tx pgx.Tx, to Receiver, n Notice) (int64, error)
 func (b *Box) List(ctx context.Context, q Querier, to Receiver, before int64, limit int) ([]Entry, error)
@@ -848,6 +888,12 @@ Rules:
    `for update skip locked`; a channel is cleared when `send` returns nil. At
    least once: a channel can be handed over again if the process stops between
    `send` and the commit. Failed channels stay; their errors are joined.
+5. A panic in a kind's functions, in the message that `Also` makes, or in `send`
+   is an error of that one notice (A14): `Entry.Err` in the lists, and in `Relay` one
+   of the joined errors, with the notice kept and tried once a round as any that fails.
+   The log has the kind's key, the notice's id and the stack, once for each
+   place (texts, `Also`, `send`) of a kind and `Box`. Neither has what the panic said, only its
+   type, unless the Go runtime said it: an app's words may hold the notice.
 
 ## 10. Out of v0.1
 
@@ -949,3 +995,6 @@ Rules:
 | 2026-12-22 | **A9** (epistemer, from epistemer/messages#26; `inbox/v0.2.0`): `Box.ListUnread(ctx, q, to, before, limit) ([]Entry, error)` lists only the notices not marked read, with `List`'s order, paging, limits, rendering and errors (§9a rule 2). Chosen over an option on `List`, which would change the method's type for whoever keeps it in an interface. Additive: no existing signature and nothing in `Schema` changes. |
 | 2026-12-26 | **A10** (`Deliver` and `authmessages.WithDeliver` locked by epistemer; v0.6.0, `authmessages/v0.3.0`): `Messages.Deliver(ctx, to, msg) error` gives a message to its transport once, now, and returns the answer. `Send` returns when a message is queued, so a job whose record must say "sent" or "not sent" couldn't learn it, and a secret message, queued in memory only, was lost with a stop. Rules: (1) the same checks and rendering as `Send`, in one function; (2) nothing stored, no Record, no Event, no retry, for any kind; (3) the transport's error comes back with its marks, and a refusal before sending is `Permanent` when repeating can't change it (every `Invalid` or `Conflict` error of §5.4), while `ErrNoTransport` and `ErrRender` aren't marked; (4) one attempt of `attempt_timeout`, ending no later than `ctx` and `NotAfter`; a `NotBefore` ahead is `ErrInvalidWindow`; (5) each call has a new `Envelope.ID`. `authmessages.WithDeliver()`, off by default, lets auth's messages go this way from inside a job; sign-in and recovery pages must never use it, since the wait would tell a stranger which addresses have an account. Additive: no existing signature changes. |
 | 2026-12-28 | **A11** (epistemer; [ADR 0009](adr/0009-fcm.md); `fcm/v0.1.0`, `messagesschema/v0.4.0`): a new nested module, `messages/fcm` (§5.2.4), a `Push` transport to Android and iOS apps through Firebase Cloud Messaging, and `messagesschema.FCM()` with its one key. Additive: nothing in the existing modules changes, and an app that doesn't import it gets no dependency. |
+| 2027-01-02 | **A12**, proposed 2027-01-02, for epistemer to lock before the release: `Record.Reason` of the new type `Reason` says why a message is `Failed`, with the values that `Event.Reason` has. An app that learns what became of a message from `Record` couldn't tell an address that the provider refuses for good from a fault that outlasted the retries, and asked again for nothing. Rules: (1) set for `Failed` alone, since every other state says it by itself; (2) never the transport's words, which may hold the address; (3) the outbox's layout stays 1: a new protobuf field, which an older version ignores, and a failed record without it, or with a word that this version doesn't know, reads as `""`; (4) the four constants stay untyped, so `Event.Reason` stays a string and no existing code changes. Additive, but that a `Record` literal without field names no longer compiles. |
+| 2027-01-02 | **A13**, proposed 2027-01-02, for epistemer to lock before the release: `Messages.Erase(ctx, subject) (int, error)` removes every message tagged with `subject`, for an app that forgets somebody. Rules: (1) by the tag and not by the address, since a record never holds an address: the stored body, which does, goes when the message ends, and then the tag is what leads to a person. An untagged message isn't found; (2) every state, on disk and in memory; a waiting message is never sent, and one that is being sent may arrive and isn't tried again; (3) no Event, so that no recorder writes of the person anew; (4) at most 500 records to a transaction, `ctx` asked between two, and safe to repeat; (5) `""` is `ErrInvalidSubject`; (6) free pages keep the bytes until `Compact`, as for every deletion (§2 item 3). Additive. |
+| 2027-01-02 | **A14**, proposed 2027-01-02, for epistemer to lock before the release: `messages/inbox` recovers a notice that panics (§9a rule 5), and `inbox.WithLogger(l *slog.Logger) Option` says where its stack is logged, as `messages.WithLogger` does for the delivery loop. Without the option the log is `slog.Default()`. A panic ended the program in `Relay`, and failed the whole page in `List` and `ListUnread`. Additive: no existing signature and nothing in `Schema` changes. |
